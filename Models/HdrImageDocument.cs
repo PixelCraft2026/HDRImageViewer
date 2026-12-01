@@ -22,10 +22,12 @@ public sealed record HdrImageDocument(
         || GainMapProbe?.HasIso21496Signal == true
         || GainMapProbe?.HasAppleHdrGainMapSignal == true
         || HeifAvifProbe?.HasGainMapSignal == true
-        || JxlProbe?.HasGainMapBox == true;
+        || JxlProbe?.HasGainMapBox == true
+        || WicImageProbe?.HasTiffGainMap == true;
 
     public bool HasRenderableGainMap =>
         GainMapProbe?.IsRenderableUltraHdr == true
         || (HeifAvifProbe?.IsHeifFamily == true && (HeifAvifProbe.HasGainMapAuxiliary || HeifAvifProbe.HasIsoGainMapSignal))
-        || JxlProbe?.HasGainMapBox == true;
+        || JxlProbe?.HasGainMapBox == true
+        || WicImageProbe?.HasTiffGainMap == true;
 }

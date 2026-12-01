@@ -55,6 +55,7 @@
     <Compile Include="..\..\Rendering\ChromaticityDistribution.cs" Link="ChromaticityDistribution.cs" />
     <EmbeddedResource Include="..\..\Rendering\Data\CIE_xyz_1931_2deg.csv" LogicalName="HdrImageViewer.CIE1931" />
     <Compile Include="..\..\Rendering\LuminanceSnapshot.cs" Link="LuminanceSnapshot.cs" />
+    <Compile Include="..\..\Rendering\PreviewScopes.cs" Link="PreviewScopes.cs" />
     <Compile Include="..\..\Rendering\GainMapChromaticityComparison.cs" Link="GainMapChromaticityComparison.cs" />
     <Compile Include="..\..\Services\BatchExportQueue.cs" Link="BatchExportQueue.cs" />
     <Compile Include="..\..\Services\BgraOrientation.cs" Link="BgraOrientation.cs" />
@@ -78,6 +79,8 @@
              Link="IccColorProfileDetector.cs" />
     <Compile Include="..\..\Services\IsoGainMapMetadata.cs"
              Link="IsoGainMapMetadata.cs" />
+    <Compile Include="..\..\Services\TiffGainMapReader.cs"
+             Link="TiffGainMapReader.cs" />
     <Compile Include="..\..\Services\LivePhotoProbe.cs"
              Link="LivePhotoProbe.cs" />
     <Compile Include="..\..\Services\CloudFilePolicy.cs"

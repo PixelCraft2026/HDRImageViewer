@@ -35,7 +35,7 @@ public sealed partial class D3D11HdrRenderPipeline
             EffectiveDisplayBoostLog2,
             _displayConfiguration.MaxFullFrameSceneValue);
         constants.ImageLayout = GetCurrentImageLayout();
-        if (_headroomMode == HdrHeadroomMode.AblSoftProof
+        if (!_isInteractiveRedraw && _headroomMode == HdrHeadroomMode.AblSoftProof
             && Vector4.DistanceSquared(_lastAblImageLayout, constants.ImageLayout) > 0.0001f)
         {
             _lastAblImageLayout = constants.ImageLayout;

@@ -1392,4 +1392,22 @@
   <data name="AnalysisLuminanceHeatmapUnavailable" xml:space="preserve">
     <value>GPU でヒートマップを描画できないため、元のプレビューを表示しています。</value>
   </data>
+  <data name="ScopesTitle.Text" xml:space="preserve">
+    <value>スコープ</value>
+  </data>
+  <data name="ScopeSkinTone" xml:space="preserve">
+    <value>肌色の基準</value>
+  </data>
+  <data name="ScopeWaveform" xml:space="preserve">
+    <value>輝度波形</value>
+  </data>
+  <data name="ScopeRgbParade" xml:space="preserve">
+    <value>RGB パレード</value>
+  </data>
+  <data name="ScopeVectorscope" xml:space="preserve">
+    <value>ベクトルスコープ</value>
+  </data>
+  <data name="ScopesRefreshToolTip" xml:space="preserve">
+    <value>スコープとピクセルサンプリングを更新</value>
+  </data>
 </root>

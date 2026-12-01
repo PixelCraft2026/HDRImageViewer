@@ -1392,4 +1392,22 @@ Sombres filtrés {3} · Sans coordonnées valides {4}</value>
   <data name="AnalysisLuminanceHeatmapUnavailable" xml:space="preserve">
     <value>Le GPU n’a pas pu afficher la carte de chaleur. L’aperçu d’origine est affiché.</value>
   </data>
+  <data name="ScopesTitle.Text" xml:space="preserve">
+    <value>Oscilloscopes</value>
+  </data>
+  <data name="ScopeSkinTone" xml:space="preserve">
+    <value>Référence des tons chair</value>
+  </data>
+  <data name="ScopeWaveform" xml:space="preserve">
+    <value>Forme d’onde de luminance</value>
+  </data>
+  <data name="ScopeRgbParade" xml:space="preserve">
+    <value>Parade RVB</value>
+  </data>
+  <data name="ScopeVectorscope" xml:space="preserve">
+    <value>Vectorscope</value>
+  </data>
+  <data name="ScopesRefreshToolTip" xml:space="preserve">
+    <value>Actualiser les oscilloscopes et l’échantillonnage de pixels</value>
+  </data>
 </root>

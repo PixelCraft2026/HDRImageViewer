@@ -404,6 +404,10 @@ public sealed partial class D3D11HdrRenderPipeline
                             ct)
                         {
                             GainMapComparison = gmComparison,
+                            Scopes = retainGrid
+                                ? LuminanceSnapshot.AnalyzeScopes(captured.Width, captured.Height, captured.Strips,
+                                    captured.Layout, captured.SdrWhiteNits, ct)
+                                : null,
                         };
 
                     var comparison = sdrFrame is not null && alternateFrame is not null

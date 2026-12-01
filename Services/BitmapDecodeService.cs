@@ -1141,10 +1141,16 @@ public static class BitmapDecodeService
 
         var setupTimer = Stopwatch.StartNew();
         using var factory = new IWICImagingFactory();
-        using var decoder = factory.CreateDecoderFromFileName(
-            path,
-            FileAccess.Read,
-            DecodeOptions.CacheOnDemand);
+        using var tiffStream = WicImageProbe.IsTiffExtension(Path.GetExtension(path))
+            ? factory.CreateStream(path, FileAccess.Read)
+            : null;
+        using var decoder = tiffStream is null
+            ? factory.CreateDecoderFromFileName(path, FileAccess.Read, DecodeOptions.CacheOnDemand)
+            : factory.CreateDecoder(ContainerFormatGuids.Tiff, null);
+        if (tiffStream is not null)
+        {
+            decoder.Initialize(tiffStream, DecodeOptions.CacheOnDemand);
+        }
         using var frame = decoder.GetFrame(0);
         var createMs = setupTimer.ElapsedMilliseconds;
 
@@ -1496,6 +1502,24 @@ public static class BitmapDecodeService
         HdrColorMath.SanitizeRgbaHalfBufferInPlace(rgbaHalfBytes);
     }
 
+    internal static async Task<BitmapDecoder> CreateFileDecoderAsync(
+        string path, IRandomAccessStream stream, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        if (WicImageProbe.IsTiffExtension(Path.GetExtension(path)))
+        {
+            // Automatic WIC codec selection can fail fast before a managed
+            // exception is delivered. Use the Windows TIFF decoder directly.
+            var kind = await FileSignatureProbe.DetectAsync(path, cancellationToken);
+            if (kind is FileContainerKind.Tiff or FileContainerKind.Unknown)
+            {
+                return await BitmapDecoder.CreateAsync(BitmapDecoder.TiffDecoderId, stream);
+            }
+        }
+
+        return await BitmapDecoder.CreateAsync(stream);
+    }
+
     private static async Task<DecodedBitmap> DecodeFileWithWinRTAsync(
         string path,
         bool colorManageToSrgb,
@@ -1520,7 +1544,7 @@ public static class BitmapDecodeService
             useAsync: true);
         using var stream = fileStream.AsRandomAccessStream();
         var createTimer = Stopwatch.StartNew();
-        var decoder = await BitmapDecoder.CreateAsync(stream);
+        var decoder = await CreateFileDecoderAsync(path, stream, cancellationToken);
         var createMs = createTimer.ElapsedMilliseconds;
         return await DecodeFromBitmapDecoderAsync(
             decoder,
@@ -1537,7 +1561,7 @@ public static class BitmapDecodeService
             cancellationToken);
     }
 
-    private static async Task<DecodedBitmap> DecodeFromBitmapDecoderAsync(
+    internal static async Task<DecodedBitmap> DecodeFromBitmapDecoderAsync(
         BitmapDecoder decoder,
         bool colorManageToSrgb,
         bool respectExifOrientation,
@@ -1590,7 +1614,7 @@ public static class BitmapDecodeService
             colorGamut);
     }
 
-    private static BitmapTransform CreateDecodeTransform(uint width, uint height, int? maxPixelSize)
+    internal static BitmapTransform CreateDecodeTransform(uint width, uint height, int? maxPixelSize)
     {
         if (!BitmapPreviewResampler.TryCalculateScaledSize((int)width, (int)height, maxPixelSize, out var scaledWidth, out var scaledHeight))
         {

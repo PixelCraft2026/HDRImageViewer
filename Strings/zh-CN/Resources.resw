@@ -1392,4 +1392,22 @@
   <data name="AnalysisLuminanceHeatmapUnavailable" xml:space="preserve">
     <value>GPU 无法绘制亮度热图，当前显示原始预览。</value>
   </data>
+  <data name="ScopesTitle.Text" xml:space="preserve">
+    <value>示波器</value>
+  </data>
+  <data name="ScopeSkinTone" xml:space="preserve">
+    <value>肤色参考</value>
+  </data>
+  <data name="ScopeWaveform" xml:space="preserve">
+    <value>亮度波形</value>
+  </data>
+  <data name="ScopeRgbParade" xml:space="preserve">
+    <value>RGB 分量波形</value>
+  </data>
+  <data name="ScopeVectorscope" xml:space="preserve">
+    <value>矢量示波器</value>
+  </data>
+  <data name="ScopesRefreshToolTip" xml:space="preserve">
+    <value>刷新示波器与像素取样</value>
+  </data>
 </root>

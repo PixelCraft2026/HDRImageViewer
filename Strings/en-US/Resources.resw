@@ -1392,4 +1392,22 @@ Dark filtered {3} · No valid coordinates {4}</value>
   <data name="AnalysisLuminanceHeatmapUnavailable" xml:space="preserve">
     <value>The GPU could not draw the heatmap. Showing the original preview.</value>
   </data>
+  <data name="ScopesTitle.Text" xml:space="preserve">
+    <value>Scopes</value>
+  </data>
+  <data name="ScopeSkinTone" xml:space="preserve">
+    <value>Skin tone reference</value>
+  </data>
+  <data name="ScopeWaveform" xml:space="preserve">
+    <value>Luminance waveform</value>
+  </data>
+  <data name="ScopeRgbParade" xml:space="preserve">
+    <value>RGB parade</value>
+  </data>
+  <data name="ScopeVectorscope" xml:space="preserve">
+    <value>Vectorscope</value>
+  </data>
+  <data name="ScopesRefreshToolTip" xml:space="preserve">
+    <value>Refresh scopes and pixel sampling</value>
+  </data>
 </root>

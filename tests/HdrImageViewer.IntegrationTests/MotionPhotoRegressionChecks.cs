@@ -42,13 +42,23 @@ internal static class MotionPhotoRegressionChecks
             if (session.Position > TimeSpan.FromMilliseconds(250)) advanced.TrySetResult();
         };
         using var playbackSlice = new BoundedFileRandomAccessStream(path, offset, length);
-        using var source = MediaSource.CreateFromStream(playbackSlice, "video/mp4");
+        var requiresFallback = media.VideoProbe is { HasHdrSignal: false } video
+            && await CompanionVideoPlaybackFallback.RequiresAsync(video, CancellationToken.None);
+        using var fallback = requiresFallback
+            ? await CompanionVideoPlaybackFallback.CreateAsync(
+                NativeToolLocator.FindTool("ffmpeg.exe") ?? throw new InvalidOperationException("The motion fixture requires ffmpeg.exe."),
+                path, playbackSlice, CancellationToken.None)
+            : null;
+        using var source = MediaSource.CreateFromStream(fallback ?? playbackSlice, "video/mp4");
         player.IsMuted = true;
         player.Source = source;
         await opened.Task.WaitAsync(TimeSpan.FromSeconds(20));
         player.Play();
         await advanced.Task.WaitAsync(TimeSpan.FromSeconds(20));
-        Console.WriteLine($"PASS Windows MediaPlayer: {player.PlaybackSession.NaturalVideoWidth}x{player.PlaybackSession.NaturalVideoHeight}; duration={player.PlaybackSession.NaturalDuration}; position={player.PlaybackSession.Position}");
+        var session = player.PlaybackSession;
+        if (session.NaturalVideoWidth == 0 || session.NaturalVideoHeight == 0)
+            throw new InvalidDataException("Playback advanced without a decoded video track.");
+        Console.WriteLine($"PASS Windows MediaPlayer ({(requiresFallback ? "FFmpeg H.264 fallback" : "original video")}): {session.NaturalVideoWidth}x{session.NaturalVideoHeight}; duration={session.NaturalDuration}; position={session.Position}");
         player.Pause();
         player.Source = null;
         var finalHash = SHA256.HashData(await File.ReadAllBytesAsync(path));

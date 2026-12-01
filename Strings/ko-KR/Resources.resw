@@ -1392,4 +1392,22 @@
   <data name="AnalysisLuminanceHeatmapUnavailable" xml:space="preserve">
     <value>GPU가 히트맵을 그릴 수 없어 원래 미리보기를 표시합니다.</value>
   </data>
+  <data name="ScopesTitle.Text" xml:space="preserve">
+    <value>스코프</value>
+  </data>
+  <data name="ScopeSkinTone" xml:space="preserve">
+    <value>피부색 기준선</value>
+  </data>
+  <data name="ScopeWaveform" xml:space="preserve">
+    <value>휘도 파형</value>
+  </data>
+  <data name="ScopeRgbParade" xml:space="preserve">
+    <value>RGB 퍼레이드</value>
+  </data>
+  <data name="ScopeVectorscope" xml:space="preserve">
+    <value>벡터스코프</value>
+  </data>
+  <data name="ScopesRefreshToolTip" xml:space="preserve">
+    <value>스코프 및 픽셀 샘플링 새로 고침</value>
+  </data>
 </root>

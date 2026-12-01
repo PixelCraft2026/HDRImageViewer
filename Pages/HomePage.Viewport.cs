@@ -3,6 +3,7 @@ using HdrImageViewer.Rendering;
 using HdrImageViewer.Services;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Windows.Foundation;
 
 namespace HdrImageViewer.Pages;
 
@@ -15,10 +16,6 @@ public sealed partial class HomePage
     private bool _viewportPresentInFlight;
     private bool _viewportPresentDirty;
     private bool _isZoomPreviewActive;
-    private bool _isUpdatingSwapChainHostLayout;
-    private bool _swapChainHostContained;
-    private double _presentedImageWidth;
-    private double _presentedImageHeight;
     private double? _layoutScrollX;
     private double? _layoutScrollY;
 
@@ -37,7 +34,10 @@ public sealed partial class HomePage
 
     private void ViewportPresentTimer_Tick(Microsoft.UI.Dispatching.DispatcherQueueTimer sender, object args)
     {
-        _ = PresentViewportAsync(_lifetimeToken);
+        if (!_isZoomPreviewActive && !_isPanning)
+        {
+            _ = PresentViewportAsync(_lifetimeToken);
+        }
     }
 
     private void ImageScroller_ViewChanged(object sender, ScrollViewerViewChangedEventArgs e)
@@ -67,7 +67,7 @@ public sealed partial class HomePage
 
     private void ScheduleViewportPresent()
     {
-        if (_isZoomPreviewActive)
+        if (_isZoomPreviewActive || _isPanning)
         {
             return;
         }
@@ -79,7 +79,10 @@ public sealed partial class HomePage
         }
 
         EnsureViewportPresentTimer();
-        _viewportPresentTimer!.Start();
+        if (!_viewportPresentTimer!.IsRunning)
+        {
+            _viewportPresentTimer.Start();
+        }
     }
 
     private async Task PresentViewportAsync(CancellationToken cancellationToken = default)
@@ -99,21 +102,15 @@ public sealed partial class HomePage
             do
             {
                 _viewportPresentDirty = false;
-                if (!TryGetSwapChainHostLayout(out var hostLayout)
-                    || !hostLayout.IsValid)
-                {
-                    return;
-                }
-
-                ApplySwapChainHostPlacement(hostLayout);
-                if (!TryCreateRenderViewport(hostLayout, out var viewport))
+                if (!TryGetRenderViewport(out var viewport))
                 {
                     return;
                 }
 
                 effectiveCancellationToken.ThrowIfCancellationRequested();
                 await _renderer.RedrawAsync(viewport, effectiveCancellationToken);
-                RememberPresentedImageSize();
+                effectiveCancellationToken.ThrowIfCancellationRequested();
+                UpdateRenderedImageClip(viewport);
                 PositionComparisonDivider();
             }
             while (_viewportPresentDirty && !effectiveCancellationToken.IsCancellationRequested);
@@ -142,7 +139,7 @@ public sealed partial class HomePage
     {
         imageWidth = ImageSurface.Width > 0.0 ? ImageSurface.Width * NativeZoomFactor : 0.0;
         imageHeight = ImageSurface.Height > 0.0 ? ImageSurface.Height * NativeZoomFactor : 0.0;
-        if (imageWidth >= MinimumSwapChainPixels && imageHeight >= MinimumSwapChainPixels)
+        if (imageWidth > 0.0 && imageHeight > 0.0)
         {
             return true;
         }
@@ -152,134 +149,71 @@ public sealed partial class HomePage
         return imageWidth >= MinimumSwapChainPixels && imageHeight >= MinimumSwapChainPixels;
     }
 
-    private bool TryGetSwapChainHostLayout(out ViewerSwapChainHostLayout layout)
-    {
-        layout = ViewerSwapChainHostLayout.Invalid;
-        if (!TryGetCurrentImageSize(out var imageWidth, out var imageHeight))
-        {
-            return false;
-        }
-
-        layout = CreateSwapChainHostLayout(imageWidth, imageHeight);
-        return layout.IsValid;
-    }
-
-    private ViewerSwapChainHostLayout CreateSwapChainHostLayout(double imageWidth, double imageHeight)
-    {
-        var previewWidth = PreviewSurface.ActualWidth;
-        var previewHeight = PreviewSurface.ActualHeight;
-        var contentWidth = ImageViewport.Width > 0.0
-            ? Math.Max(previewWidth, ImageViewport.Width * NativeZoomFactor)
-            : Math.Max(previewWidth, imageWidth);
-        var contentHeight = ImageViewport.Height > 0.0
-            ? Math.Max(previewHeight, ImageViewport.Height * NativeZoomFactor)
-            : Math.Max(previewHeight, imageHeight);
-        // Keep the swap chain at viewport size throughout a zoom. Only the
-        // image's shader transform changes; do not resize buffers every frame.
-        if (_isZoomPreviewActive || _nativeManipulationActive)
-        {
-            var image = ViewerViewportMath.CalculateVisibleImageLayout(previewWidth, previewHeight,
-                imageWidth, imageHeight, contentWidth, contentHeight,
-                _layoutScrollX ?? ImageScroller?.HorizontalOffset ?? 0,
-                _layoutScrollY ?? ImageScroller?.VerticalOffset ?? 0);
-            return new ViewerSwapChainHostLayout(previewWidth, previewHeight,
-                image.ScaleX, image.ScaleY, image.OffsetX, image.OffsetY);
-        }
-        return ViewerViewportMath.CalculateSwapChainHostLayout(
-            previewWidth,
-            previewHeight,
-            imageWidth,
-            imageHeight,
-            contentWidth,
-            contentHeight,
-            _layoutScrollX ?? ImageScroller?.HorizontalOffset ?? 0.0,
-            _layoutScrollY ?? ImageScroller?.VerticalOffset ?? 0.0);
-    }
-
-    private bool TryCreateRenderViewport(
-        ViewerSwapChainHostLayout hostLayout,
-        out HdrRenderViewport viewport)
+    private bool TryGetRenderViewport(out HdrRenderViewport viewport)
     {
         viewport = default;
-        if (HdrSwapChainHost.Visibility != Visibility.Visible || !hostLayout.IsValid)
+        var width = PreviewSurface.ActualWidth;
+        var height = PreviewSurface.ActualHeight;
+        if (HdrSwapChainHost.Visibility != Visibility.Visible
+            || !TryGetCurrentImageSize(out var imageWidth, out var imageHeight))
         {
             return false;
         }
 
         var (pixelWidth, pixelHeight) = ViewerViewportMath.CalculateSwapChainPixelSize(
-            hostLayout.HostWidth,
-            hostLayout.HostHeight,
-            HdrSwapChainHost.CompositionScaleX,
-            HdrSwapChainHost.CompositionScaleY);
+            width, height, HdrSwapChainHost.CompositionScaleX, HdrSwapChainHost.CompositionScaleY);
         if (pixelWidth < MinimumSwapChainPixels || pixelHeight < MinimumSwapChainPixels)
         {
             return false;
         }
 
-        viewport = new HdrRenderViewport(
-            pixelWidth,
-            pixelHeight,
-            hostLayout.ScaleX,
-            hostLayout.ScaleY,
-            hostLayout.OffsetX,
-            hostLayout.OffsetY);
+        var image = ViewerViewportMath.CalculateVisibleImageLayout(width, height, imageWidth, imageHeight,
+            ImageViewport.Width > 0 ? Math.Max(width, ImageViewport.Width * NativeZoomFactor) : Math.Max(width, imageWidth),
+            ImageViewport.Height > 0 ? Math.Max(height, ImageViewport.Height * NativeZoomFactor) : Math.Max(height, imageHeight),
+            _layoutScrollX ?? ImageScroller.HorizontalOffset, _layoutScrollY ?? ImageScroller.VerticalOffset);
+        viewport = new HdrRenderViewport(pixelWidth, pixelHeight, image.ScaleX, image.ScaleY, image.OffsetX, image.OffsetY);
         return viewport.IsValid;
     }
 
-    private void ApplySwapChainHostPlacement(double imageWidth, double imageHeight)
+    private void UpdateRenderedImageClip(HdrRenderViewport viewport)
     {
-        ApplySwapChainHostPlacement(CreateSwapChainHostLayout(imageWidth, imageHeight));
+        // The back buffer stays viewport-sized. The outer XAML clip exposes
+        // the window background wherever the image does not cover the viewport.
+        var layout = new ViewerVisibleImageLayout(
+            viewport.ImageScaleX, viewport.ImageScaleY, viewport.ImageOffsetX, viewport.ImageOffsetY);
+        var (left, top, width, height) = layout.GetVisibleBounds(PreviewSurface.ActualWidth, PreviewSurface.ActualHeight);
+        var clip = new Rect(left, top, width, height);
+        if (RenderedImageClip.Rect != clip)
+        {
+            RenderedImageClip.Rect = clip;
+        }
     }
 
-    private void ApplySwapChainHostPlacement(ViewerSwapChainHostLayout hostLayout)
+    private bool TryPresentInteractionViewport()
     {
-        if (!hostLayout.IsValid)
+        if (HdrSwapChainHost.Visibility != Visibility.Visible)
         {
-            return;
+            return true;
         }
 
-        var coversPreview = hostLayout.CoversPreview(
-            PreviewSurface.ActualWidth,
-            PreviewSurface.ActualHeight);
-        if (coversPreview && !_swapChainHostContained)
-        {
-            return;
-        }
-
-        if (!coversPreview
-            && _swapChainHostContained
-            && Math.Abs(HdrSwapChainHost.Width - hostLayout.HostWidth) <= 0.5
-            && Math.Abs(HdrSwapChainHost.Height - hostLayout.HostHeight) <= 0.5)
-        {
-            return;
-        }
-
-        _isUpdatingSwapChainHostLayout = true;
         try
         {
-            if (coversPreview)
+            if (!TryGetRenderViewport(out var viewport) || !_renderer.TryRedrawInteractive(viewport))
             {
-                HdrSwapChainHost.HorizontalAlignment = HorizontalAlignment.Stretch;
-                HdrSwapChainHost.VerticalAlignment = VerticalAlignment.Stretch;
-                HdrSwapChainHost.ClearValue(FrameworkElement.WidthProperty);
-                HdrSwapChainHost.ClearValue(FrameworkElement.HeightProperty);
-                _swapChainHostContained = false;
-            }
-            else
-            {
-                HdrSwapChainHost.HorizontalAlignment = HorizontalAlignment.Center;
-                HdrSwapChainHost.VerticalAlignment = VerticalAlignment.Center;
-                HdrSwapChainHost.Width = hostLayout.HostWidth;
-                HdrSwapChainHost.Height = hostLayout.HostHeight;
-                _swapChainHostContained = true;
+                return false;
             }
 
-            if (!_isZoomPreviewActive) HdrSwapChainHost.UpdateLayout();
+            UpdateRenderedImageClip(viewport);
+            if (ComparisonToggle.IsChecked == true)
+            {
+                PositionComparisonDivider();
+            }
         }
-        finally
+        catch (Exception ex)
         {
-            _isUpdatingSwapChainHostLayout = false;
+            ViewModel.UpdateRenderStatus(Localization.GetString("StatusRendererResizeFailed", ex.GetType().Name, ex.Message));
         }
+        return true;
     }
 
     private void ShowHdrSwapChainHost()
@@ -291,38 +225,23 @@ public sealed partial class HomePage
         HdrSwapChainHost.UpdateLayout();
     }
 
-    private void RememberPresentedImageSize()
+    private void InvalidateAnalysisForInteraction()
     {
-        if (ImageSurface.Width > 0.0 && ImageSurface.Height > 0.0)
-        {
-            _presentedImageWidth = ImageSurface.Width * NativeZoomFactor;
-            _presentedImageHeight = ImageSurface.Height * NativeZoomFactor;
-        }
+        _analysisAutoRefreshTimer?.Stop();
+        _renderer.ClearAnalysis();
     }
 
     private void BeginSwapChainZoomPreview()
     {
+        if (!_isZoomPreviewActive)
+        {
+            InvalidateAnalysisForInteraction();
+        }
         _isZoomPreviewActive = true;
         _zoomRenderCts?.Cancel();
     }
 
-    private void ApplySwapChainZoomPreview(
-        double targetImageWidth,
-        double targetImageHeight,
-        double anchorViewportX,
-        double anchorViewportY)
-    {
-        if (HdrSwapChainHost.Visibility != Visibility.Visible)
-        {
-            return;
-        }
-
-        _ = anchorViewportX;
-        _ = anchorViewportY;
-        ClearSwapChainZoomPreviewTransform();
-        ApplySwapChainHostPlacement(targetImageWidth, targetImageHeight);
-        _ = PresentViewportAsync(_lifetimeToken);
-    }
+    private void EndSwapChainZoomPreview() => _isZoomPreviewActive = false;
 
     private void SetLayoutScrollOverride(double scrollX, double scrollY)
     {
@@ -355,23 +274,5 @@ public sealed partial class HomePage
         }
 
         ImageScroller.ChangeView(scrollX, scrollY, null, disableAnimation: true);
-    }
-
-    private void ClearSwapChainZoomPreviewTransform()
-    {
-        if (SwapChainZoomPreviewTransform is null)
-        {
-            return;
-        }
-
-        SwapChainZoomPreviewTransform.ScaleX = 1.0;
-        SwapChainZoomPreviewTransform.ScaleY = 1.0;
-        HdrSwapChainHost.RenderTransformOrigin = new Windows.Foundation.Point(0.5, 0.5);
-    }
-
-    private void EndSwapChainZoomPreview()
-    {
-        _isZoomPreviewActive = false;
-        ClearSwapChainZoomPreviewTransform();
     }
 }

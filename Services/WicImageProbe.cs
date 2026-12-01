@@ -1,6 +1,5 @@
 using System.Buffers.Binary;
 using HdrImageViewer.Models;
-using Windows.Graphics.Imaging;
 using Windows.Storage;
 
 namespace HdrImageViewer.Services;
@@ -17,9 +16,12 @@ public static class WicImageProbe
     {
         return DecoderCatalog.IsJpegXrExtension(extension)
             || string.Equals(extension, ".png", StringComparison.OrdinalIgnoreCase)
-            || string.Equals(extension, ".tif", StringComparison.OrdinalIgnoreCase)
-            || string.Equals(extension, ".tiff", StringComparison.OrdinalIgnoreCase);
+            || IsTiffExtension(extension);
     }
+
+    internal static bool IsTiffExtension(string extension) =>
+        string.Equals(extension, ".tif", StringComparison.OrdinalIgnoreCase)
+        || string.Equals(extension, ".tiff", StringComparison.OrdinalIgnoreCase);
 
     internal static GainMapColorGamut ResolveColorGamut(WicImageProbeResult probe) =>
         probe.ResolvedColorGamut;
@@ -35,10 +37,9 @@ public static class WicImageProbe
         var pngMetadata = string.Equals(extension, ".png", StringComparison.OrdinalIgnoreCase)
             ? await ReadPngMetadataAsync(path, cancellationToken)
             : null;
-        var tiffMetadata = string.Equals(extension, ".tif", StringComparison.OrdinalIgnoreCase)
-            || string.Equals(extension, ".tiff", StringComparison.OrdinalIgnoreCase)
-                ? await ReadTiffMetadataAsync(path, cancellationToken)
-                : null;
+        var tiffMetadata = IsTiffExtension(extension)
+            ? await ReadTiffMetadataAsync(path, cancellationToken)
+            : null;
 
         uint? width = pngMetadata?.PixelWidth ?? tiffMetadata?.PixelWidth;
         uint? height = pngMetadata?.PixelHeight ?? tiffMetadata?.PixelHeight;
@@ -57,7 +58,7 @@ public static class WicImageProbe
                     bufferSize: 64 * 1024,
                     useAsync: true);
                 using var stream = fileStream.AsRandomAccessStream();
-                var decoder = await BitmapDecoder.CreateAsync(stream);
+                var decoder = await BitmapDecodeService.CreateFileDecoderAsync(path, stream, cancellationToken);
                 width ??= decoder.PixelWidth;
                 height ??= decoder.PixelHeight;
             }
@@ -111,7 +112,8 @@ public static class WicImageProbe
             tiffMetadata?.SampleFormat,
             tiffMetadata?.PhotometricInterpretation,
             tiffMetadata?.IccProfileName,
-            detectedIccGamut);
+            detectedIccGamut,
+            tiffMetadata?.HasGainMap == true);
     }
 
     private static async Task<PngMetadata?> ReadPngMetadataAsync(string path, CancellationToken cancellationToken)
@@ -261,7 +263,9 @@ public static class WicImageProbe
                     photometricInterpretation,
                     totalBitDepth,
                     iccProfileName,
-                    iccColorGamut);
+                    iccColorGamut,
+                    photometricInterpretation == 2 && (sampleFormat is null or 1)
+                        && TiffGainMapReader.TryRead(stream, cancellationToken) is not null);
         }
         catch
         {
@@ -532,5 +536,6 @@ public static class WicImageProbe
         int? PhotometricInterpretation,
         int? TotalBitDepth,
         string? IccProfileName,
-        GainMapColorGamut IccColorGamut);
+        GainMapColorGamut IccColorGamut,
+        bool HasGainMap);
 }

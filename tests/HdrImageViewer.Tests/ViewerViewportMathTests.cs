@@ -281,70 +281,25 @@ public sealed class ViewerViewportMathTests
         Assert.Equal(1080, size.PixelHeight);
     }
 
-    [Fact]
-    public void CalculateSwapChainHostLayout_KeepsHostAtImageSizeWhenLetterboxed()
+    [Theory]
+    [InlineData(800, 600, 0, 0, 100, 0, 800, 600)]
+    [InlineData(250, 500, 0, 0, 375, 50, 250, 500)]
+    [InlineData(1, 1, 0, 0, 499.5, 299.5, 1, 1)]
+    [InlineData(800, 1200, 0, 225, 100, 0, 800, 600)]
+    [InlineData(1600, 1200, 300, 200, 0, 0, 1000, 600)]
+    public void GetVisibleBounds_ClipsLetterboxWithoutChangingTheRenderViewport(
+        double imageWidth, double imageHeight, double scrollX, double scrollY,
+        double left, double top, double width, double height)
     {
-        var layout = ViewerViewportMath.CalculateSwapChainHostLayout(
-            previewWidth: 1000,
-            previewHeight: 600,
-            imageWidth: 800,
-            imageHeight: 600,
-            contentWidth: 1000,
-            contentHeight: 600,
-            scrollX: 0,
-            scrollY: 0);
+        var layout = ViewerViewportMath.CalculateVisibleImageLayout(1000, 600, imageWidth, imageHeight,
+            Math.Max(1000, imageWidth), Math.Max(600, imageHeight), scrollX, scrollY);
 
-        Assert.Equal(800, layout.HostWidth, 6);
-        Assert.Equal(600, layout.HostHeight, 6);
-        Assert.Equal(1.0f, layout.ScaleX, 5);
-        Assert.Equal(1.0f, layout.ScaleY, 5);
-        Assert.Equal(0.0f, layout.OffsetX, 5);
-        Assert.Equal(0.0f, layout.OffsetY, 5);
-        Assert.False(layout.CoversPreview(1000, 600));
-    }
+        var bounds = layout.GetVisibleBounds(1000, 600);
 
-    [Fact]
-    public void CalculateSwapChainHostLayout_DoesNotLetterboxNarrowTallImage()
-    {
-        var layout = ViewerViewportMath.CalculateSwapChainHostLayout(
-            previewWidth: 1000,
-            previewHeight: 500,
-            imageWidth: 800,
-            imageHeight: 700,
-            contentWidth: 1000,
-            contentHeight: 700,
-            scrollX: 0,
-            scrollY: 0);
-
-        Assert.Equal(800, layout.HostWidth, 6);
-        Assert.Equal(500, layout.HostHeight, 6);
-        Assert.Equal(1.0f, layout.ScaleX, 5);
-        Assert.Equal(1.4f, layout.ScaleY, 5);
-        Assert.Equal(0.0f, layout.OffsetX, 5);
-        Assert.Equal(0.0f, layout.OffsetY, 5);
-        Assert.False(layout.CoversPreview(1000, 500));
-    }
-
-    [Fact]
-    public void CalculateSwapChainHostLayout_CoversPreviewWhenImageIsLarger()
-    {
-        var layout = ViewerViewportMath.CalculateSwapChainHostLayout(
-            previewWidth: 1000,
-            previewHeight: 600,
-            imageWidth: 1600,
-            imageHeight: 1200,
-            contentWidth: 1600,
-            contentHeight: 1200,
-            scrollX: 300,
-            scrollY: 200);
-
-        Assert.Equal(1000, layout.HostWidth, 6);
-        Assert.Equal(600, layout.HostHeight, 6);
-        Assert.Equal(1.6f, layout.ScaleX, 5);
-        Assert.Equal(2.0f, layout.ScaleY, 5);
-        Assert.Equal(-0.3f, layout.OffsetX, 5);
-        Assert.Equal(-1.0f / 3.0f, layout.OffsetY, 5);
-        Assert.True(layout.CoversPreview(1000, 600));
+        Assert.Equal(left, bounds.Left, 4);
+        Assert.Equal(top, bounds.Top, 4);
+        Assert.Equal(width, bounds.Width, 4);
+        Assert.Equal(height, bounds.Height, 4);
     }
 
     [Fact]
@@ -352,22 +307,6 @@ public sealed class ViewerViewportMathTests
     {
         Assert.True(ViewerViewportMath.ImageFitsInPreview(800, 600, 1000, 600));
         Assert.False(ViewerViewportMath.ImageFitsInPreview(1600, 1200, 1000, 600));
-    }
-
-    [Fact]
-    public void CalculateZoomPreviewScale_UsesPresentedImageWidth()
-    {
-        Assert.Equal(1.25, ViewerViewportMath.CalculateZoomPreviewScale(800, 1000), 6);
-        Assert.Equal(1.0, ViewerViewportMath.CalculateZoomPreviewScale(0, 1000), 6);
-    }
-
-    [Fact]
-    public void CalculateZoomPreviewOrigin_MapsPointerIntoHost()
-    {
-        var origin = ViewerViewportMath.CalculateZoomPreviewOrigin(250, 120, 1000, 600);
-
-        Assert.Equal(0.25, origin.X, 6);
-        Assert.Equal(0.2, origin.Y, 6);
     }
 
     [Fact]

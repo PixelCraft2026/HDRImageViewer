@@ -28,7 +28,7 @@ public static class PhotoThumbnailService
                 bufferSize: 16 * 1024,
                 useAsync: true);
             using var stream = fileStream.AsRandomAccessStream();
-            var decoder = await BitmapDecoder.CreateAsync(stream);
+            var decoder = await BitmapDecodeService.CreateFileDecoderAsync(path, stream, cancellationToken);
             cancellationToken.ThrowIfCancellationRequested();
             return (decoder.OrientedPixelWidth, decoder.OrientedPixelHeight);
         }
@@ -172,7 +172,7 @@ public static class PhotoThumbnailService
         }
 
         var streamResult = await TryCreateStreamThumbnailWithSizeAsync(path, requestedSize, cancellationToken);
-        if (streamResult.Thumbnail is not null)
+        if (streamResult.Thumbnail is not null || WicImageProbe.IsTiffExtension(Path.GetExtension(path)))
         {
             return streamResult;
         }
@@ -270,6 +270,25 @@ public static class PhotoThumbnailService
         return source;
     }
 
+    internal static async Task<WriteableBitmap> CreateTiffPreviewBitmapAsync(
+        BitmapDecoder decoder, int maxPixelSize, CancellationToken cancellationToken)
+    {
+        var transform = BitmapDecodeService.CreateDecodeTransform(
+            decoder.OrientedPixelWidth, decoder.OrientedPixelHeight, maxPixelSize);
+        var pixelData = await decoder.GetPixelDataAsync(
+            BitmapPixelFormat.Bgra8, BitmapAlphaMode.Premultiplied, transform,
+            ExifOrientationMode.RespectExifOrientation, ColorManagementMode.ColorManageToSRgb);
+        cancellationToken.ThrowIfCancellationRequested();
+
+        var source = new WriteableBitmap(
+            checked((int)(transform.ScaledWidth > 0 ? transform.ScaledWidth : decoder.OrientedPixelWidth)),
+            checked((int)(transform.ScaledHeight > 0 ? transform.ScaledHeight : decoder.OrientedPixelHeight)));
+        using var stream = source.PixelBuffer.AsStream();
+        await stream.WriteAsync(pixelData.DetachPixelData().AsMemory(), cancellationToken);
+        source.Invalidate();
+        return source;
+    }
+
     private static async Task<(ImageSource? Thumbnail, int Width, int Height)> TryCreateStreamThumbnailWithSizeAsync(
         string path, uint maxPixelSize, CancellationToken cancellationToken)
     {
@@ -286,12 +305,20 @@ public static class PhotoThumbnailService
                 bufferSize: 64 * 1024,
                 useAsync: true);
             using var stream = fileStream.AsRandomAccessStream();
-            var decoder = await BitmapDecoder.CreateAsync(stream);
+            var decoder = await BitmapDecodeService.CreateFileDecoderAsync(path, stream, cancellationToken);
             cancellationToken.ThrowIfCancellationRequested();
             var width = decoder.OrientedPixelWidth;
             var height = decoder.OrientedPixelHeight;
             orientedWidth = checked((int)width);
             orientedHeight = checked((int)height);
+            if (WicImageProbe.IsTiffExtension(Path.GetExtension(path)))
+            {
+                // BitmapImage would reopen the encoded TIFF using automatic codec selection.
+                var preview = await CreateTiffPreviewBitmapAsync(
+                    decoder, checked((int)Math.Clamp(maxPixelSize, 1u, int.MaxValue)), cancellationToken);
+                return (preview, orientedWidth, orientedHeight);
+            }
+
             var scale = Math.Min(1.0, Math.Max(1u, maxPixelSize) / (double)Math.Max(width, height));
             var source = new BitmapImage
             {

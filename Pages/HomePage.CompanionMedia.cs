@@ -4,6 +4,7 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Windows.Media.Core;
 using Windows.Media.Playback;
+using Windows.Storage.Streams;
 
 namespace HdrImageViewer.Pages;
 
@@ -15,7 +16,8 @@ public sealed partial class HomePage
 {
     private static int s_legacyMotionTempCleaned;
     private MediaSource? _livePhotoMediaSource;
-    private BoundedFileRandomAccessStream? _livePhotoStream;
+    private IRandomAccessStream? _livePhotoStream;
+    private bool _companionPlaybackRequested;
 
     internal static void CleanupLegacyMotionPhotoTempDirectoryOnce()
     {
@@ -61,7 +63,7 @@ public sealed partial class HomePage
             return Task.CompletedTask;
         }
 
-        return PlayCompanionMediaAsync();
+        return PlayCompanionMediaAsync(allowCloudDownload: true);
     }
 
     private void LivePhotoMuteToggle_Click(object sender, RoutedEventArgs e)
@@ -76,7 +78,7 @@ public sealed partial class HomePage
         ViewModel.UpdateCompanionVideoStatus(CreateCompanionVideoStatus("mute changed"));
     }
 
-    private async Task PlayCompanionMediaAsync()
+    private async Task PlayCompanionMediaAsync(bool allowCloudDownload)
     {
         var document = _currentDocument;
         var media = document?.CompanionMedia;
@@ -85,13 +87,14 @@ public sealed partial class HomePage
             return;
         }
 
+        _companionPlaybackRequested = true;
         CleanupLegacyMotionPhotoTempDirectoryOnce();
 
         var operation = _companionLoads.Begin();
         var token = operation.Token;
         _isCompanionMediaPreparing = true;
         ToolTipService.SetToolTip(LivePhotoButton, Localization.GetString("LivePhotoPreparing"));
-        BoundedFileRandomAccessStream? boundedStream = null;
+        IRandomAccessStream? playbackStream = null;
         MediaSource? mediaSource = null;
 
         try
@@ -104,27 +107,25 @@ public sealed partial class HomePage
                     return;
                 }
 
-                boundedStream = await Task.Run(() => TryOpenEmbeddedCompanionStream(media.Path, offset, length), token);
+                playbackStream = await Task.Run(() => TryOpenEmbeddedCompanionStream(media.Path, offset, length), token);
                 token.ThrowIfCancellationRequested();
                 if (!_companionLoads.IsCurrent(operation) || !ReferenceEquals(document, _currentDocument))
                 {
-                    boundedStream?.Dispose();
-                    boundedStream = null;
                     return;
                 }
 
-                if (boundedStream is null)
+                if (playbackStream is null)
                 {
                     ViewModel.UpdateRenderStatus(Localization.GetString("StatusLivePhotoVideoUnavailable", media.DisplaySummary));
                     return;
                 }
-
-                mediaSource = MediaSource.CreateFromStream(boundedStream, "video/mp4");
             }
             else
             {
-                var sidecarExists = await Task.Run(
-                    () => !string.IsNullOrWhiteSpace(media.Path) && File.Exists(media.Path),
+                var sidecarAvailable = await Task.Run(
+                    () => !string.IsNullOrWhiteSpace(media.Path)
+                        && (allowCloudDownload || !CloudFilePolicy.ShouldSkipBackgroundRead(media.Path))
+                        && File.Exists(media.Path),
                     token);
                 token.ThrowIfCancellationRequested();
                 if (!_companionLoads.IsCurrent(operation) || !ReferenceEquals(document, _currentDocument))
@@ -132,19 +133,21 @@ public sealed partial class HomePage
                     return;
                 }
 
-                if (!sidecarExists)
+                if (!sidecarAvailable)
                 {
-                    ViewModel.UpdateRenderStatus(Localization.GetString("StatusLivePhotoVideoUnavailable", media.DisplaySummary));
+                    if (allowCloudDownload)
+                    {
+                        ViewModel.UpdateRenderStatus(Localization.GetString("StatusLivePhotoVideoUnavailable", media.DisplaySummary));
+                    }
                     return;
                 }
 
                 if (media is { VideoProbe: null, VideoProbeCompleted: false })
                 {
-                    // Playback is an explicit request to fetch the sidecar. Complete
-                    // deferred metadata and persist it without resetting viewer state.
+                    // Complete deferred metadata without resetting viewer state.
                     var refreshed = await ImagePreloadCache.RefreshCompanionMediaAsync(
                         document!.Path,
-                        allowCloudDownload: true,
+                        allowCloudDownload,
                         token);
                     token.ThrowIfCancellationRequested();
                     if (!_companionLoads.IsCurrent(operation) || !ReferenceEquals(document, _currentDocument))
@@ -159,16 +162,33 @@ public sealed partial class HomePage
                         ViewModel.UpdateCompanionVideoMetadata(media);
                     }
                 }
-
-                mediaSource = MediaSource.CreateFromUri(new Uri(media.Path));
             }
+
+            var sourceDescription = DescribeCompanionPlaybackSource(media);
+            if (media.VideoProbe is { } video && await CompanionVideoPlaybackFallback.RequiresAsync(video, token))
+            {
+                if (video.HasHdrSignal || NativeToolLocator.FindTool("ffmpeg.exe") is not { } ffmpeg)
+                {
+                    throw new NotSupportedException("HEVC video requires a Windows HEVC decoder or, for SDR clips, ffmpeg.exe.");
+                }
+
+                var compatibleStream = await CompanionVideoPlaybackFallback.CreateAsync(ffmpeg, media.Path, playbackStream, token);
+                playbackStream?.Dispose();
+                playbackStream = compatibleStream;
+                sourceDescription = $"FFmpeg H.264 fallback; {sourceDescription}";
+            }
+
+            token.ThrowIfCancellationRequested();
+            mediaSource = playbackStream is null
+                ? MediaSource.CreateFromUri(new Uri(media.Path))
+                : MediaSource.CreateFromStream(playbackStream, "video/mp4");
 
             // Native media events carry no source generation. A fresh player per
             // playback lets even callbacks delivered late identify their owner.
             DisposeCompanionMediaSource();
             InitializeLivePhotoPlayer();
-            _livePhotoStream = boundedStream;
-            boundedStream = null;
+            _livePhotoStream = playbackStream;
+            playbackStream = null;
             _livePhotoMediaSource = mediaSource;
             mediaSource = null;
 
@@ -179,28 +199,24 @@ public sealed partial class HomePage
             _isCompanionMediaPlaybackActive = true;
             ToolTipService.SetToolTip(LivePhotoButton, Localization.GetString("LivePhotoStop"));
             ViewModel.UpdateCompanionVideoStatus(CreateCompanionVideoStatus(
-                $"opening native overlay; source {DescribeCompanionPlaybackSource(media)}"));
+                $"opening native overlay; source {sourceDescription}"));
             _livePhotoMediaPlayer.Play();
         }
         catch (OperationCanceledException)
         {
-            mediaSource?.Dispose();
-            boundedStream?.Dispose();
         }
         catch (Exception ex) when (!token.IsCancellationRequested && _companionLoads.IsCurrent(operation))
         {
-            mediaSource?.Dispose();
-            boundedStream?.Dispose();
             StopCompanionMediaPlayback(resetSource: true);
             ViewModel.UpdateRenderStatus(Localization.GetString("StatusLivePhotoPlaybackFailed", $"{ex.GetType().Name}: {ex.Message}"));
         }
         catch (Exception) when (token.IsCancellationRequested)
         {
-            mediaSource?.Dispose();
-            boundedStream?.Dispose();
         }
         finally
         {
+            mediaSource?.Dispose();
+            playbackStream?.Dispose();
             if (_companionLoads.IsCurrent(operation))
             {
                 _isCompanionMediaPreparing = false;
@@ -364,7 +380,9 @@ public sealed partial class HomePage
                 return;
             }
 
-            StopCompanionMediaPlayback(resetSource: true, status: "ended; source reset");
+            var session = sender.PlaybackSession;
+            StopCompanionMediaPlayback(resetSource: true, status:
+                $"ended; source reset; video {session.NaturalVideoWidth}x{session.NaturalVideoHeight}");
         });
     }
 

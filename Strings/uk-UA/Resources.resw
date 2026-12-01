@@ -1392,4 +1392,22 @@
   <data name="AnalysisLuminanceHeatmapUnavailable" xml:space="preserve">
     <value>Не вдалося відобразити теплову карту на GPU. Показано початковий попередній перегляд.</value>
   </data>
+  <data name="ScopesTitle.Text" xml:space="preserve">
+    <value>Осцилографи</value>
+  </data>
+  <data name="ScopeSkinTone" xml:space="preserve">
+    <value>Орієнтир тону шкіри</value>
+  </data>
+  <data name="ScopeWaveform" xml:space="preserve">
+    <value>Сигнал яскравості</value>
+  </data>
+  <data name="ScopeRgbParade" xml:space="preserve">
+    <value>Парад RGB</value>
+  </data>
+  <data name="ScopeVectorscope" xml:space="preserve">
+    <value>Вектороскоп</value>
+  </data>
+  <data name="ScopesRefreshToolTip" xml:space="preserve">
+    <value>Оновити осцилографи та вибірку пікселів</value>
+  </data>
 </root>

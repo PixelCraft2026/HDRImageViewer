@@ -352,7 +352,7 @@ public sealed partial class HomePage
                     64 * 1024,
                     useAsync: true);
                 using var source = inputStream.AsRandomAccessStream();
-                var decoder = await BitmapDecoder.CreateAsync(source);
+                var decoder = await BitmapDecodeService.CreateFileDecoderAsync(path, source, cancellationToken);
                 cancellationToken.ThrowIfCancellationRequested();
                 var pixelData = await decoder.GetPixelDataAsync(
                     BitmapPixelFormat.Bgra8,
@@ -714,8 +714,7 @@ public sealed partial class HomePage
         ViewerSessionState.Clear();
 
         EndSwapChainZoomPreview();
-        _presentedImageWidth = 0.0;
-        _presentedImageHeight = 0.0;
+        RenderedImageClip.Rect = default;
         FallbackImage.Source = null;
         FallbackImage.Visibility = Visibility.Collapsed;
         HdrSwapChainHost.Visibility = Visibility.Collapsed;

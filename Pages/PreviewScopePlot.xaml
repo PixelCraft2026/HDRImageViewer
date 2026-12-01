@@ -1,0 +1,35 @@
+<UserControl
+    x:Class="HdrImageViewer.Pages.PreviewScopePlot"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <Border x:Name="PreviewScopeSurface"
+            Background="{ThemeResource ControlAltFillColorSecondaryBrush}" BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}"
+            BorderThickness="1" CornerRadius="{StaticResource ControlCornerRadius}" Padding="8,8,8,0">
+        <StackPanel Spacing="4">
+            <Grid Height="186">
+                <Canvas x:Name="PreviewScopeCanvas" SizeChanged="PreviewScope_SizeChanged"
+                        ActualThemeChanged="PreviewScope_ActualThemeChanged" />
+                <TextBlock x:Name="PreviewScopeEmptyText" HorizontalAlignment="Center" VerticalAlignment="Center"
+                           TextAlignment="Center" TextWrapping="WrapWholeWords"
+                           Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+            </Grid>
+            <Grid Padding="0,8" ColumnSpacing="8" BorderThickness="0,1,0,0" BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <Grid x:Name="SkinToneLegend" Visibility="Collapsed" ColumnSpacing="5">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <Line x:Name="SkinToneSwatch" X2="16" VerticalAlignment="Center" StrokeThickness="1.25" StrokeDashArray="3,3" />
+                    <TextBlock x:Name="SkinToneLabel" Grid.Column="1" TextWrapping="Wrap"
+                               Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                </Grid>
+                <TextBlock x:Name="PreviewScopeScaleText" Grid.Column="1" VerticalAlignment="Center"
+                           Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+            </Grid>
+        </StackPanel>
+    </Border>
+</UserControl>

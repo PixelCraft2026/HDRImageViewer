@@ -17,7 +17,7 @@ internal sealed partial class DirectoryMetadataJsonContext : JsonSerializerConte
 
 public static class DirectoryMetadataCache
 {
-    internal const int CurrentVersion = 24;
+    internal const int CurrentVersion = 25;
     internal const string CacheRootEnvironmentVariable = "HDRIV_METADATA_CACHE_DIR";
     private const int MaxResidentDirectoryFiles = 8;
     private const int MaxDirectoryStates = 32;

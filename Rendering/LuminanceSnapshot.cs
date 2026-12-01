@@ -60,6 +60,7 @@ public sealed class LuminanceSnapshot
     public int[] RedHistogram { get; } = new int[ChannelBinCount];
     public int[] GreenHistogram { get; } = new int[ChannelBinCount];
     public int[] BlueHistogram { get; } = new int[ChannelBinCount];
+    internal PreviewScopes? Scopes { get; init; }
     public float SdrWhiteNits { get; }
     public ChromaticityDistribution Chromaticity { get; }
     public int[] ChromaticityBins => Chromaticity.PhysicalBins;
@@ -232,7 +233,7 @@ public sealed class LuminanceSnapshot
         var minChromaticityNits = Chromaticity.MinimumNits;
         var channelLut = GetOrCreateChannelBinLut(channelScaleToWhite);
         var locusLookup = ChromaticityDiagram.GetLocusLookup();
-        var (startX, endX) = ComputeVisibleColumnRange(width, _layout);
+        var (startX, endX) = ComputeVisibleRange(width, _layout.X, _layout.Z);
         if (startX > endX)
         {
             AverageNits = 0.0;
@@ -481,36 +482,71 @@ public sealed class LuminanceSnapshot
         return strips[index];
     }
 
-    private static (int StartX, int EndX) ComputeVisibleColumnRange(int width, Vector4 layout)
+    internal static PreviewScopes AnalyzeScopes(
+        int width, int height, IReadOnlyList<AnalysisStrip> strips, Vector4 layout, float sdrWhiteNits, CancellationToken cancellationToken)
     {
-        var invWidth = 1.0f / width;
-        var invLayoutX = 1.0f / layout.X;
-        var minX = Math.Clamp((int)MathF.Floor((layout.Z * width) - 1.5f), 0, width - 1);
-        var maxX = Math.Clamp((int)MathF.Ceiling(((layout.Z + layout.X) * width) + 1.5f), 0, width - 1);
-
-        while (minX <= maxX)
+        var scopes = new PreviewScopes(sdrWhiteNits);
+        if (layout.X <= 0 || layout.Y <= 0)
         {
-            var u = (((minX + 0.5f) * invWidth) - layout.Z) * invLayoutX;
+            return scopes;
+        }
+
+        var (left, right) = ComputeVisibleRange(width, layout.X, layout.Z);
+        var (top, bottom) = ComputeVisibleRange(height, layout.Y, layout.W);
+        var columns = Math.Min(right - left + 1, 384);
+        var rows = Math.Min(bottom - top + 1, 320);
+        for (var row = 0; row < rows; row++)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var y = top + (int)((row + 0.5) * (bottom - top + 1) / rows);
+            var strip = LocateStrip(strips, y);
+            var rowOffset = (y - strip.StartY) * width * 8;
+            for (var column = 0; column < columns; column++)
+            {
+                var position = (column + 0.5) / columns;
+                var x = left + (int)(position * (right - left + 1));
+                var offset = rowOffset + x * 8;
+                var rgb = new Vector3(ReadHalf(strip.Pixels, offset), ReadHalf(strip.Pixels, offset + 2), ReadHalf(strip.Pixels, offset + 4));
+                if (float.IsFinite(rgb.X) && float.IsFinite(rgb.Y) && float.IsFinite(rgb.Z))
+                {
+                    scopes.AddSample((int)(position * PreviewScopes.WaveformWidth), rgb);
+                }
+            }
+        }
+
+        return scopes;
+    }
+
+    private static (int Start, int End) ComputeVisibleRange(int length, float scale, float offset)
+    {
+        var invLength = 1.0f / length;
+        var invScale = 1.0f / scale;
+        var first = Math.Clamp((int)MathF.Floor((offset * length) - 1.5f), 0, length - 1);
+        var last = Math.Clamp((int)MathF.Ceiling(((offset + scale) * length) + 1.5f), 0, length - 1);
+
+        while (first <= last)
+        {
+            var u = (((first + 0.5f) * invLength) - offset) * invScale;
             if (u >= 0.0f)
             {
                 break;
             }
 
-            minX++;
+            first++;
         }
 
-        while (maxX >= minX)
+        while (last >= first)
         {
-            var u = (((maxX + 0.5f) * invWidth) - layout.Z) * invLayoutX;
+            var u = (((last + 0.5f) * invLength) - offset) * invScale;
             if (u <= 1.0f)
             {
                 break;
             }
 
-            maxX--;
+            last--;
         }
 
-        return (minX, maxX);
+        return (first, last);
     }
 
     private static void ProcessRow(

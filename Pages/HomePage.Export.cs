@@ -137,7 +137,7 @@ public sealed partial class HomePage
             // the export decoder, never the renderer's empty or stale texture.
             await using var input = File.OpenRead(_currentDocument.Path);
             using var stream = input.AsRandomAccessStream();
-            var decoder = await BitmapDecoder.CreateAsync(stream);
+            var decoder = await BitmapDecodeService.CreateFileDecoderAsync(_currentDocument.Path, stream, _lifetimeToken);
             pixelWidth = decoder.OrientedPixelWidth;
             pixelHeight = decoder.OrientedPixelHeight;
         }
@@ -201,7 +201,7 @@ public sealed partial class HomePage
             ExportToken.ThrowIfCancellationRequested();
             await using var inputStream = File.OpenRead(_currentDocument.Path);
             using var source = inputStream.AsRandomAccessStream();
-            var decoder = await BitmapDecoder.CreateAsync(source);
+            var decoder = await BitmapDecodeService.CreateFileDecoderAsync(_currentDocument.Path, source, ExportToken);
             var transform = new BitmapTransform { Bounds = bounds };
             var exportFormat = GetSdrPreviewExportFormat(outputFile.FileType);
             UpdateExportProgress(Localization.GetString("StatusDecodingCropRegion"));

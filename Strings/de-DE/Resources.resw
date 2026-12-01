@@ -1392,4 +1392,22 @@ Dunkel gefiltert {3} · Ohne gültige Koordinaten {4}</value>
   <data name="AnalysisLuminanceHeatmapUnavailable" xml:space="preserve">
     <value>Die GPU konnte die Wärmekarte nicht zeichnen. Die ursprüngliche Vorschau wird angezeigt.</value>
   </data>
+  <data name="ScopesTitle.Text" xml:space="preserve">
+    <value>Videoskope</value>
+  </data>
+  <data name="ScopeSkinTone" xml:space="preserve">
+    <value>Hauttonreferenz</value>
+  </data>
+  <data name="ScopeWaveform" xml:space="preserve">
+    <value>Luminanz-Wellenform</value>
+  </data>
+  <data name="ScopeRgbParade" xml:space="preserve">
+    <value>RGB-Parade</value>
+  </data>
+  <data name="ScopeVectorscope" xml:space="preserve">
+    <value>Vektorskop</value>
+  </data>
+  <data name="ScopesRefreshToolTip" xml:space="preserve">
+    <value>Videoskope und Pixelmessung aktualisieren</value>
+  </data>
 </root>

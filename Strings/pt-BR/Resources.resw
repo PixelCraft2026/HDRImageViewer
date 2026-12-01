@@ -1392,4 +1392,22 @@ Escuros filtrados {3} · Sem coordenadas válidas {4}</value>
   <data name="AnalysisLuminanceHeatmapUnavailable" xml:space="preserve">
     <value>A GPU não conseguiu desenhar o mapa de calor. A prévia original está sendo exibida.</value>
   </data>
+  <data name="ScopesTitle.Text" xml:space="preserve">
+    <value>Escopos</value>
+  </data>
+  <data name="ScopeSkinTone" xml:space="preserve">
+    <value>Referência de tom de pele</value>
+  </data>
+  <data name="ScopeWaveform" xml:space="preserve">
+    <value>Forma de onda de luminância</value>
+  </data>
+  <data name="ScopeRgbParade" xml:space="preserve">
+    <value>Parada RGB</value>
+  </data>
+  <data name="ScopeVectorscope" xml:space="preserve">
+    <value>Vetorscópio</value>
+  </data>
+  <data name="ScopesRefreshToolTip" xml:space="preserve">
+    <value>Atualizar escopos e amostragem de pixels</value>
+  </data>
 </root>

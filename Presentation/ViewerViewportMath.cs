@@ -169,79 +169,6 @@ internal static class ViewerViewportMath
             && imageHeight <= previewHeight + 0.5;
     }
 
-    public static double CalculateZoomPreviewScale(double presentedImageWidth, double targetImageWidth)
-    {
-        if (presentedImageWidth <= 0.0 || targetImageWidth <= 0.0)
-        {
-            return 1.0;
-        }
-
-        return Math.Clamp(targetImageWidth / presentedImageWidth, 0.2, 8.0);
-    }
-
-    public static (double X, double Y) CalculateZoomPreviewOrigin(
-        double anchorViewportX,
-        double anchorViewportY,
-        double previewWidth,
-        double previewHeight)
-    {
-        if (previewWidth <= 0.0 || previewHeight <= 0.0)
-        {
-            return (0.5, 0.5);
-        }
-
-        return (
-            Math.Clamp(anchorViewportX / previewWidth, 0.0, 1.0),
-            Math.Clamp(anchorViewportY / previewHeight, 0.0, 1.0));
-    }
-
-    public static ViewerSwapChainHostLayout CalculateSwapChainHostLayout(
-        double previewWidth,
-        double previewHeight,
-        double imageWidth,
-        double imageHeight,
-        double contentWidth,
-        double contentHeight,
-        double scrollX,
-        double scrollY)
-    {
-        if (previewWidth <= 0.0
-            || previewHeight <= 0.0
-            || imageWidth <= 0.0
-            || imageHeight <= 0.0)
-        {
-            return ViewerSwapChainHostLayout.Invalid;
-        }
-
-        var imageLeft = Math.Max(0.0, (contentWidth - imageWidth) / 2.0);
-        var imageTop = Math.Max(0.0, (contentHeight - imageHeight) / 2.0);
-        var visibleLeft = Math.Max(scrollX, imageLeft);
-        var visibleTop = Math.Max(scrollY, imageTop);
-        var visibleRight = Math.Min(scrollX + previewWidth, imageLeft + imageWidth);
-        var visibleBottom = Math.Min(scrollY + previewHeight, imageTop + imageHeight);
-        var hostWidth = visibleRight - visibleLeft;
-        var hostHeight = visibleBottom - visibleTop;
-        if (hostWidth < 2.0 || hostHeight < 2.0)
-        {
-            hostWidth = Math.Min(imageWidth, previewWidth);
-            hostHeight = Math.Min(imageHeight, previewHeight);
-            if (hostWidth < 2.0 || hostHeight < 2.0)
-            {
-                return ViewerSwapChainHostLayout.Invalid;
-            }
-
-            return new ViewerSwapChainHostLayout(hostWidth, hostHeight, 1.0f, 1.0f, 0.0f, 0.0f);
-        }
-
-        return new ViewerSwapChainHostLayout(
-            hostWidth,
-            hostHeight,
-            (float)(imageWidth / hostWidth),
-            (float)(imageHeight / hostHeight),
-            (float)((imageLeft - visibleLeft) / hostWidth),
-            (float)((imageTop - visibleTop) / hostHeight));
-    }
-
     public static ViewerVisibleImageLayout CalculateVisibleImageLayout(
         double previewWidth,
         double previewHeight,
@@ -270,31 +197,6 @@ internal static class ViewerViewportMath
     }
 }
 
-internal readonly record struct ViewerSwapChainHostLayout(
-    double HostWidth,
-    double HostHeight,
-    float ScaleX,
-    float ScaleY,
-    float OffsetX,
-    float OffsetY)
-{
-    public static ViewerSwapChainHostLayout Invalid { get; } = new(0.0, 0.0, 1.0f, 1.0f, 0.0f, 0.0f);
-
-    public bool IsValid =>
-        HostWidth >= 2.0
-        && HostHeight >= 2.0
-        && float.IsFinite(ScaleX)
-        && float.IsFinite(ScaleY)
-        && ScaleX > 0.0f
-        && ScaleY > 0.0f
-        && float.IsFinite(OffsetX)
-        && float.IsFinite(OffsetY);
-
-    public bool CoversPreview(double previewWidth, double previewHeight) =>
-        HostWidth >= previewWidth - 0.5
-        && HostHeight >= previewHeight - 0.5;
-}
-
 internal readonly record struct ViewerVisibleImageLayout(
     float ScaleX,
     float ScaleY,
@@ -302,6 +204,16 @@ internal readonly record struct ViewerVisibleImageLayout(
     float OffsetY)
 {
     public static ViewerVisibleImageLayout Identity { get; } = new(1.0f, 1.0f, 0.0f, 0.0f);
+
+    public (double Left, double Top, double Width, double Height) GetVisibleBounds(double viewportWidth, double viewportHeight)
+    {
+        var left = Math.Clamp(OffsetX, 0, 1);
+        var top = Math.Clamp(OffsetY, 0, 1);
+        var right = Math.Clamp((double)OffsetX + ScaleX, left, 1);
+        var bottom = Math.Clamp((double)OffsetY + ScaleY, top, 1);
+        return (left * viewportWidth, top * viewportHeight,
+            (right - left) * viewportWidth, (bottom - top) * viewportHeight);
+    }
 
     public bool IsValid =>
         float.IsFinite(ScaleX)

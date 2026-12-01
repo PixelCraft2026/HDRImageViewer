@@ -12,6 +12,7 @@ internal enum IsoGainMapMetadataPayloadKind
     JpegXl,
     JpegApp2,
     HeifTmap,
+    Tiff,
 }
 
 internal sealed record IsoGainMapMetadata(
@@ -59,10 +60,20 @@ internal static partial class IsoGainMapMetadataParser
 {
     public static IsoGainMapMetadata Parse(ReadOnlySpan<byte> payload, IsoGainMapMetadataPayloadKind payloadKind)
     {
-        var offset = payloadKind == IsoGainMapMetadataPayloadKind.HeifTmap ? 5 : 4;
+        var offset = payloadKind switch
+        {
+            IsoGainMapMetadataPayloadKind.HeifTmap => 5,
+            IsoGainMapMetadataPayloadKind.Tiff => 8,
+            _ => 4,
+        };
         if (payload.Length <= offset)
         {
             throw new InvalidOperationException("ISO gain-map metadata is truncated.");
+        }
+
+        if (payloadKind == IsoGainMapMetadataPayloadKind.Tiff && BinaryPrimitives.ReadUInt32BigEndian(payload) != 0)
+        {
+            throw new InvalidOperationException("Unsupported TIFF gain-map metadata version.");
         }
 
         var flags = payload[offset++];

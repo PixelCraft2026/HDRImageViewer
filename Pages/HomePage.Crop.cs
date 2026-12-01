@@ -32,6 +32,12 @@ public sealed partial class HomePage
 {
     private void SetCropMode(bool isEnabled)
     {
+        if (isEnabled)
+        {
+            CancelMouseImageGesture();
+            _actualSizeCts?.Cancel();
+        }
+
         _isCropModeEnabled = isEnabled;
         CropOverlay.Visibility = isEnabled ? Visibility.Visible : Visibility.Collapsed;
         UpdateCropExportControls();

@@ -245,6 +245,7 @@ public sealed partial class D3D11HdrRenderPipeline
         }
 
         ReleaseD2DTargetBitmap();
+        _context?.UnsetRenderTargets();
         _renderTargetView?.Dispose();
         _renderTargetView = null;
 

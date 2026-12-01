@@ -10,7 +10,8 @@ internal static class GainMapRenderInputDecoder
         return document.GainMapProbe?.IsRenderableUltraHdr == true
             || document.HeifAvifProbe is { IsHeifFamily: true } heifProbe
                 && (heifProbe.HasGainMapAuxiliary || heifProbe.HasIsoGainMapSignal)
-            || document.JxlProbe is { IsJxl: true, HasGainMapBox: true };
+            || document.JxlProbe is { IsJxl: true, HasGainMapBox: true }
+            || document.WicImageProbe?.HasTiffGainMap == true;
     }
 
     public static Task<GainMapBaseThumbnailInput> DecodeBaseForThumbnailAsync(
@@ -32,6 +33,11 @@ internal static class GainMapRenderInputDecoder
         if (document.JxlProbe is { IsJxl: true, HasGainMapBox: true })
         {
             return JxlGainMapDecoder.DecodeBaseForThumbnailAsync(document, maxPixelSize, cancellationToken);
+        }
+
+        if (document.WicImageProbe?.HasTiffGainMap == true)
+        {
+            return TiffGainMapDecoder.DecodeBaseForThumbnailAsync(document, maxPixelSize, cancellationToken);
         }
 
         throw new InvalidOperationException("The selected document does not contain a renderable gain map.");
@@ -56,6 +62,11 @@ internal static class GainMapRenderInputDecoder
         if (document.JxlProbe is { IsJxl: true, HasGainMapBox: true })
         {
             return JxlGainMapDecoder.DecodeRenderInputsAsync(document, maxPixelSize, cancellationToken);
+        }
+
+        if (document.WicImageProbe?.HasTiffGainMap == true)
+        {
+            return TiffGainMapDecoder.DecodeRenderInputsAsync(document, maxPixelSize, cancellationToken);
         }
 
         throw new InvalidOperationException("The selected document does not contain a renderable gain map.");

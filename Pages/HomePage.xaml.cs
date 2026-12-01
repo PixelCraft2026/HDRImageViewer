@@ -53,7 +53,6 @@ public sealed partial class HomePage : Page
     private const double InspectorPanelWidth = 352.0;
     private const double InspectorMinimumWindowWidth = 920.0;
     private const double ViewerChromeMaxWidth = 1180.0;
-    private const double PanMoveThreshold = 3.0;
 
     private readonly D3D11HdrRenderPipeline _renderer = new();
     private readonly CancellationTokenSource _lifetime = new();
@@ -75,19 +74,12 @@ public sealed partial class HomePage : Page
     private double _pendingZoomViewportY = 0.5;
     private bool _isFitZoom = true;
     private bool _isFillZoom;
-    private double _wheelNavigateAccumulator;
     private bool _isCropModeEnabled;
     private bool _isDraggingCropFrame;
-    private bool _isPanning;
-    private bool _panHasMoved;
     private bool _isZoomCommitInProgress;
     private bool _suppressSwapChainSizeChangedForZoom;
     private bool _hasRestoredViewerSession;
     private bool _currentNavigationIsExplicit;
-    private Windows.Foundation.Point _panStartPointerPosition;
-    private double _panStartScrollOffsetX;
-    private double _panStartScrollOffsetY;
-    private uint _panPointerId;
     private Windows.Foundation.Point _cropDragStartPointerPosition;
     private Thickness _cropDragStartMargin;
     private uint _cropDragPointerId;
@@ -134,18 +126,14 @@ public sealed partial class HomePage : Page
     private double? _preparedDisplayAspectRatio;
     private uint _fallbackPixelWidth;
     private uint _fallbackPixelHeight;
-    private sealed record PreparedSdrFrame(BitmapImage Bitmap, uint Width, uint Height);
+    private sealed record PreparedSdrFrame(BitmapSource Bitmap, uint Width, uint Height);
     private MediaPlayer? _livePhotoMediaPlayer;
     private ScrollViewer? _filmstripScrollViewer;
     private bool _isCompanionMediaPlaybackActive;
     private bool _isShutDown;
     private IntPtr _cachedMonitorHandle;
-    private double? _cachedDxgiPeakNits;
-    private double? _cachedDxgiFullFrameNits;
-    private string _cachedDxgiDetails = "DXGI output unavailable";
-    private string? _cachedDxgiDeviceName;
+    private OutputDescription1? _cachedDxgiOutput;
     private EdidHdrMetadata? _cachedEdidMetadata;
-    private bool _displayOutputCacheValid;
 
     public ImageWorkspaceViewModel ViewModel { get; } = new();
 
@@ -334,11 +322,12 @@ public sealed partial class HomePage : Page
         GamutAboutDataSourceText.Text = Localization.GetString("GamutCieNotice.Text");
 
         // Viewer tools panel
-        AutomationProperties.SetName(RefreshAnalysisButton, Localization.GetString("HistogramRefresh"));
-        ToolTipService.SetToolTip(RefreshAnalysisButton, Localization.GetString("HistogramRefreshToolTip"));
+        AutomationProperties.SetName(RefreshAnalysisButton, Localization.GetString("ScopesRefreshToolTip"));
+        ToolTipService.SetToolTip(RefreshAnalysisButton, Localization.GetString("ScopesRefreshToolTip"));
         AutomationProperties.SetName(LuminanceHistogram, Localization.GetString("HistogramDescription"));
         HistogramEmptyText.Text = Localization.GetString("HistogramEmptyText.Text");
         HistogramWhiteText.Text = Localization.GetString("HistogramWhiteText.Text");
+        LocalizePreviewScopes();
         AnalysisSummary.Text = Localization.GetString("AnalysisSummary.Text");
         AutomationProperties.SetName(ResetViewerToolsButton, Localization.GetString("AnalysisCloseAssist"));
         ToolTipService.SetToolTip(ResetViewerToolsButton, Localization.GetString("AnalysisCloseAssistToolTip"));
@@ -437,7 +426,7 @@ public sealed partial class HomePage : Page
 
             var hwnd = WindowNative.GetWindowHandle(App.MainWindow);
             var monitor = MonitorFromWindow(hwnd, MonitorDefaultToNearest);
-            if (_displayOutputCacheValid && monitor != IntPtr.Zero && monitor == _cachedMonitorHandle)
+            if (_displayInformation is not null && monitor != IntPtr.Zero && monitor == _cachedMonitorHandle)
             {
                 return;
             }
@@ -550,6 +539,7 @@ public sealed partial class HomePage : Page
         _analysisAutoRefreshTimer?.Stop();
         DetachSettingsChanged();
         DetachZoomRendering();
+        CancelMouseImageGesture();
         DetachFilmstripScrollViewer();
         _viewportPresentTimer?.Stop();
 
@@ -842,9 +832,15 @@ public sealed partial class HomePage : Page
         var file = await StorageFile.GetFileFromPathAsync(path);
         using var stream = await file.OpenReadAsync();
         cancellationToken.ThrowIfCancellationRequested();
-        var decoder = await BitmapDecoder.CreateAsync(stream);
+        var decoder = await BitmapDecodeService.CreateFileDecoderAsync(path, stream, cancellationToken);
         var width = decoder.OrientedPixelWidth;
         var height = decoder.OrientedPixelHeight;
+        if (WicImageProbe.IsTiffExtension(Path.GetExtension(path)))
+        {
+            var preview = await PhotoThumbnailService.CreateTiffPreviewBitmapAsync(decoder, decodePixelWidth, cancellationToken);
+            return new PreparedSdrFrame(preview, width, height);
+        }
+
         stream.Seek(0);
         var bitmap = new BitmapImage { DecodePixelWidth = decodePixelWidth };
         await bitmap.SetSourceAsync(stream);
@@ -936,6 +932,7 @@ public sealed partial class HomePage : Page
         if (invalidateRendererCache) _filmstripThumbnails.Invalidate(path);
         var imageLoad = _imageLoads.Begin();
         var cancellationToken = imageLoad.Token;
+        CancelMouseImageGesture();
         _zoomRenderCts?.Cancel();
         _actualSizeCts?.Cancel();
         CancelAndDispose(ref _fullResolutionUpgradeCts);
@@ -990,11 +987,14 @@ public sealed partial class HomePage : Page
             }
 
             _preparedDisplayAspectRatio = GetPreparedDisplayAspectRatio(document, lastWriteTimeUtc);
-            _presentedImageWidth = 0;
-            _presentedImageHeight = 0;
             ClearLayoutScrollOverride();
+            if (_isCompanionMediaPreparing || _isCompanionMediaPlaybackActive)
+            {
+                StopCompanionMediaPlayback(resetSource: true);
+            }
             ViewModel.ApplyLoadResult(loadResult);
             _currentDocument = document;
+            _companionPlaybackRequested = false;
             _currentDocumentFileLength = fileLength;
             _statusFileSizePath = document.Path;
             _statusFileSize = fileLength is { } bytes ? FormatFileSizeBytes(bytes) : string.Empty;
@@ -1035,16 +1035,13 @@ public sealed partial class HomePage : Page
                 }
 
                 var loadTimer = Stopwatch.StartNew();
-                if (!TryGetSwapChainHostLayout(out var preparedLayout))
-                    throw new InvalidOperationException(Localization.GetString("ExceptionImageDisplayAreaNotReady"));
-                ApplySwapChainHostPlacement(preparedLayout);
-                if (!TryCreateRenderViewport(preparedLayout, out var preparedViewport))
+                if (!TryGetRenderViewport(out var preparedViewport))
                     throw new InvalidOperationException(Localization.GetString("ExceptionImageDisplayAreaInvalidSize"));
                 // Submit the new image and its layout together, never redraw
                 // the old image into the next image's aspect ratio.
                 await _renderer.LoadAsync(document, preparedViewport, cancellationToken);
                 cancellationToken.ThrowIfCancellationRequested();
-                RememberPresentedImageSize();
+                UpdateRenderedImageClip(preparedViewport);
                 loadTimer.Stop();
                 renderStatus = $"{_renderer.LastRenderStatus}; renderer load {loadTimer.ElapsedMilliseconds}ms";
                 var postLayoutTimer = Stopwatch.StartNew();
@@ -1110,6 +1107,11 @@ public sealed partial class HomePage : Page
                 && _imageLoads.IsCurrent(imageLoad))
             {
                 ViewModel.UpdateRenderStatus(renderStatus);
+            }
+            // The playback button may have been used while the still image was rendering.
+            if (document.CompanionMedia is not null && !_companionPlaybackRequested)
+            {
+                _ = PlayCompanionMediaAsync(allowCloudDownload: false);
             }
             return ImageLoadOutcome.Opened;
         }
@@ -1460,8 +1462,7 @@ public sealed partial class HomePage : Page
         {
             if (_isZoomCommitInProgress
                 || _suppressSwapChainSizeChangedForZoom
-                || _isZoomPreviewActive
-                || _isUpdatingSwapChainHostLayout)
+                || _isZoomPreviewActive)
             {
                 return;
             }
@@ -1495,7 +1496,7 @@ public sealed partial class HomePage : Page
                 CenterScrollableImage();
             }
 
-            if (_isZoomPreviewActive || _isUpdatingSwapChainHostLayout)
+            if (_isZoomPreviewActive)
             {
                 return;
             }
@@ -1515,7 +1516,7 @@ public sealed partial class HomePage : Page
         try
         {
             UpdateZoomPresentation();
-            if (_isZoomPreviewActive || _isUpdatingSwapChainHostLayout)
+            if (_isZoomPreviewActive)
             {
                 return;
             }
@@ -1855,161 +1856,6 @@ public sealed partial class HomePage : Page
         _isSettingsEventAttached = false;
     }
 
-    private async void PreviewSurface_PointerWheelChanged(object sender, Microsoft.UI.Xaml.Input.PointerRoutedEventArgs e)
-    {
-        try
-        {
-            if (!ViewModel.HasImage)
-            {
-                return;
-            }
-
-            var pointerPoint = e.GetCurrentPoint(PreviewSurface);
-            var wheelDelta = pointerPoint.Properties.MouseWheelDelta;
-            if (wheelDelta == 0 || pointerPoint.Properties.IsHorizontalMouseWheel)
-            {
-                return;
-            }
-
-            var isControlDown = (Microsoft.UI.Input.InputKeyboardSource.GetKeyStateForCurrentThread(VirtualKey.Control)
-                & CoreVirtualKeyStates.Down) == CoreVirtualKeyStates.Down;
-            var shouldZoom = isControlDown || _settings.MouseWheelBehavior == MouseWheelBehavior.ZoomImage;
-            // Set this before awaiting so the native control cannot also scroll/zoom.
-            e.Handled = true;
-
-            if (shouldZoom)
-            {
-                SetPendingZoomAnchor(pointerPoint.Position);
-                var factor = Math.Pow(1.06, wheelDelta / 120.0);
-                await ZoomByFactorAsync(factor, deferRender: true);
-            }
-            else
-            {
-                _wheelNavigateAccumulator += wheelDelta;
-                if (Math.Abs(_wheelNavigateAccumulator) >= 120.0)
-                {
-                    var direction = _wheelNavigateAccumulator < 0.0 ? 1 : -1;
-                    _wheelNavigateAccumulator = 0.0;
-                    await NavigateFolderImageAsync(direction);
-                }
-            }
-
-            e.Handled = true;
-        }
-        catch (Exception ex)
-        {
-            HandleUnexpectedUiException(ex);
-        }
-    }
-
-    private void PreviewSurface_PointerPressed(object sender, Microsoft.UI.Xaml.Input.PointerRoutedEventArgs e)
-    {
-        if (!ViewModel.HasImage || _isCropModeEnabled || ImageScroller is null)
-        {
-            return;
-        }
-
-        var point = e.GetCurrentPoint(PreviewSurface);
-        // Touch/pen belong to ScrollViewer's native pan/pinch recognizer.
-        if (point.PointerDeviceType != Microsoft.UI.Input.PointerDeviceType.Mouse
-            || !point.Properties.IsLeftButtonPressed)
-        {
-            return;
-        }
-
-        CommitNativeZoom();
-        if (!CanPanImage())
-        {
-            return;
-        }
-
-        if (_zoomRenderingAttached)
-        {
-            _targetZoomScale = _zoomScale;
-            StopZoomAnimation();
-            _zoomRenderCts?.Cancel();
-            EndSwapChainZoomPreview();
-        }
-        _isPanning = true;
-        _panHasMoved = false;
-        _panPointerId = e.Pointer.PointerId;
-        _panStartPointerPosition = point.Position;
-        _panStartScrollOffsetX = _layoutScrollX ?? ImageScroller.HorizontalOffset;
-        _panStartScrollOffsetY = _layoutScrollY ?? ImageScroller.VerticalOffset;
-        PreviewSurface.CapturePointer(e.Pointer);
-        e.Handled = true;
-    }
-
-    private void PreviewSurface_PointerMoved(object sender, Microsoft.UI.Xaml.Input.PointerRoutedEventArgs e)
-    {
-        UpdatePixelSample(e);
-        ShowViewerChromeTemporarily();
-
-        if (!_isPanning || e.Pointer.PointerId != _panPointerId || ImageScroller is null)
-        {
-            return;
-        }
-
-        var point = e.GetCurrentPoint(PreviewSurface);
-        var deltaX = _panStartPointerPosition.X - point.Position.X;
-        var deltaY = _panStartPointerPosition.Y - point.Position.Y;
-        if (!_panHasMoved
-            && (Math.Abs(deltaX) < PanMoveThreshold && Math.Abs(deltaY) < PanMoveThreshold))
-        {
-            e.Handled = true;
-            return;
-        }
-
-        _panHasMoved = true;
-        var maxScrollX = Math.Max(0.0, ImageViewport.Width - PreviewSurface.ActualWidth);
-        var maxScrollY = Math.Max(0.0, ImageViewport.Height - PreviewSurface.ActualHeight);
-        var newOffsetX = Math.Clamp(_panStartScrollOffsetX + deltaX, 0.0, maxScrollX);
-        var newOffsetY = Math.Clamp(_panStartScrollOffsetY + deltaY, 0.0, maxScrollY);
-        SetLayoutScrollOverride(newOffsetX, newOffsetY);
-        ImageScroller.ChangeView(newOffsetX, newOffsetY, null, disableAnimation: true);
-        _ = PresentViewportAsync(_lifetimeToken);
-        e.Handled = true;
-    }
-
-    private void PreviewSurface_PointerReleased(object sender, Microsoft.UI.Xaml.Input.PointerRoutedEventArgs e)
-    {
-        EndPan(e);
-    }
-
-    private void PreviewSurface_PointerCaptureLost(object sender, Microsoft.UI.Xaml.Input.PointerRoutedEventArgs e)
-    {
-        EndPan(e);
-    }
-
-    private void EndPan(Microsoft.UI.Xaml.Input.PointerRoutedEventArgs e)
-    {
-        if (e.Pointer.PointerId != _panPointerId)
-        {
-            return;
-        }
-
-        var hadMoved = _panHasMoved;
-        _isPanning = false;
-        _panHasMoved = false;
-        PreviewSurface.ReleasePointerCapture(e.Pointer);
-        if (hadMoved)
-        {
-            _ = PresentViewportAsync(_lifetimeToken);
-        }
-
-        e.Handled = true;
-    }
-
-    private bool CanPanImage()
-    {
-        if (ImageScroller is null)
-        {
-            return false;
-        }
-
-        return ImageScroller.ScrollableWidth > 1.0 || ImageScroller.ScrollableHeight > 1.0;
-    }
-
     private async void ZoomOut_Click(object sender, RoutedEventArgs e)
     {
         try
@@ -2058,9 +1904,11 @@ public sealed partial class HomePage : Page
         }
     }
 
-    private Task ApplyActualSizeAsync() => ApplyZoomPercentageAsync(100);
+    private Task ApplyActualSizeAsync(Windows.Foundation.Point? pointerAnchor = null) =>
+        ApplyZoomPercentageAsync(100, pointerAnchor: pointerAnchor);
 
-    private async Task ApplyZoomPercentageAsync(double percentage, bool debounce = false)
+    private async Task ApplyZoomPercentageAsync(
+        double percentage, bool debounce = false, Windows.Foundation.Point? pointerAnchor = null)
     {
         if (!ViewModel.HasImage)
         {
@@ -2097,7 +1945,7 @@ public sealed partial class HomePage : Page
             }
 
             if (document is not null && FallbackImage.Visibility == Visibility.Visible
-                && (FallbackImage.Source is not BitmapImage bitmap
+                && (FallbackImage.Source is not BitmapSource bitmap
                     || bitmap.PixelWidth < _fallbackPixelWidth || bitmap.PixelHeight < _fallbackPixelHeight))
             {
                 var original = await PrepareSdrFallbackImageAsync(document.Path, 0, cancellationToken);
@@ -2106,6 +1954,10 @@ public sealed partial class HomePage : Page
                 CommitSdrFallbackImage(original);
             }
             UpdateViewerStatus();
+            if (pointerAnchor is { } point)
+            {
+                SetPendingZoomAnchor(point);
+            }
             AnimateZoomTo(CalculateActualSizeZoomScale() * percentage / 100);
             cancellationToken.ThrowIfCancellationRequested();
         }
@@ -2148,7 +2000,8 @@ public sealed partial class HomePage : Page
         var fitSize = ViewerViewportMath.CalculateFitSize(PreviewSurface.ActualWidth, PreviewSurface.ActualHeight,
             ImageSurface.Width / ImageSurface.Height);
         var displayedScale = ImageSurface.Width / fitSize.Width;
-        var hasAnchor = TryCaptureViewportAnchor(out var x, out var y, out var viewportX, out var viewportY);
+        var hasAnchor = TryConsumePendingZoomAnchor(out var x, out var y, out var viewportX, out var viewportY)
+            || TryCaptureViewportAnchor(out x, out y, out viewportX, out viewportY);
         StopZoomAnimation();
         _zoomScale = displayedScale;
         _isFitZoom = _isFillZoom = false;
@@ -2307,6 +2160,7 @@ public sealed partial class HomePage : Page
 
     private async Task ZoomByFactorAsync(double factor, bool deferRender = false)
     {
+        _actualSizeCts?.Cancel();
         CommitNativeZoom();
         _zoomTargetFit = _zoomTargetFill = false;
         if ((_isFitZoom || _isFillZoom) && ImageSurface.Height > 0 && PreviewSurface.ActualWidth > 0 && PreviewSurface.ActualHeight > 0)
@@ -2451,11 +2305,7 @@ public sealed partial class HomePage : Page
             CenterScrollableImage();
         }
 
-        ApplySwapChainZoomPreview(
-            targetWidth,
-            targetHeight,
-            anchorViewportX,
-            anchorViewportY);
+        TryPresentInteractionViewport();
         UpdateZoomControls();
     }
 
@@ -2472,7 +2322,7 @@ public sealed partial class HomePage : Page
         try
         {
             await Task.Delay(ZoomRenderDebounceMilliseconds, cancellationToken);
-            if (!TryCalculateImageSurfaceTargetSize(out var targetWidth, out var targetHeight))
+            if (!TryCalculateImageSurfaceTargetSize(out _, out _))
             {
                 return;
             }
@@ -2480,14 +2330,14 @@ public sealed partial class HomePage : Page
             _isZoomCommitInProgress = true;
             try
             {
+                EndSwapChainZoomPreview();
                 await PresentViewportAsync(cancellationToken);
             }
             finally
             {
-                // A canceled commit must not end a newer zoom gesture.
+                // A canceled commit must not reset the flags of a newer zoom.
                 if (!cancellationToken.IsCancellationRequested)
                 {
-                    EndSwapChainZoomPreview();
                     _isZoomCommitInProgress = false;
                     _suppressSwapChainSizeChangedForZoom = false;
                 }
@@ -2496,9 +2346,11 @@ public sealed partial class HomePage : Page
             if (!cancellationToken.IsCancellationRequested)
             {
                 _committedZoomScale = _zoomScale;
+                UpdateNativeZoomLimits();
                 UpdateZoomControls();
                 ViewModel.UpdateRenderStatus(_renderer.LastRenderStatus);
                 QueueFullResolutionUpgradeIfNeeded();
+                ScheduleAnalysisAutoRefresh();
             }
         }
         catch (OperationCanceledException)
@@ -2669,6 +2521,7 @@ public sealed partial class HomePage : Page
 
     private void ResetZoomToFit()
     {
+        CancelMouseImageGesture();
         ResetNativeZoom();
         StopZoomAnimation();
         _isFitZoom = true;
@@ -2739,20 +2592,19 @@ public sealed partial class HomePage : Page
             HdrGainSlider.Opacity = usesSlider ? 1.0 : 0.55;
         }
 
-        UpdateSdrWhiteControls();
-        UpdateHdrGainValueText();
-
         var displayConfiguration = IsLoaded
             ? CreateDisplayConfiguration()
             : _renderer.DisplayConfiguration;
         _renderer.ApplySettings(new HdrRendererSettings(
             viewMode,
             headroomMode,
-            usesSlider && HdrGainSlider is not null ? CalculateManualDisplayCapacityStops() : null,
+            usesSlider && HdrGainSlider is not null ? CalculateManualDisplayCapacityStops(displayConfiguration.SdrWhiteLevelInNits) : null,
             AdaptiveToneMappingEnabled: headroomMode == HdrHeadroomMode.AblSoftProof,
-            CalculateReferenceWhiteExposureScale(),
+            CalculateReferenceWhiteExposureScale(displayConfiguration.SdrWhiteLevelInNits),
             _settings.ColorGamutMappingMode,
             displayConfiguration));
+        UpdateSdrWhiteControls();
+        UpdateHdrGainValueText();
 
         if (IsLoaded && redraw)
         {
@@ -2863,14 +2715,14 @@ public sealed partial class HomePage : Page
         }
     }
 
-    private float CalculateManualDisplayCapacityStops()
+    private float CalculateManualDisplayCapacityStops(double? sdrWhiteNits = null)
     {
         if (HdrGainSlider is null)
         {
             return 0.0f;
         }
 
-        var sdrWhite = Math.Max(_renderer.DisplayConfiguration.SdrWhiteLevelInNits, 80.0);
+        var sdrWhite = Math.Max(sdrWhiteNits ?? _renderer.DisplayConfiguration.SdrWhiteLevelInNits, 80.0);
         var targetPeak = Math.Max(HdrGainSlider.Value, sdrWhite);
         return (float)Math.Clamp(Math.Log2(targetPeak / sdrWhite), 0.0, 16.0);
     }
@@ -2911,10 +2763,11 @@ public sealed partial class HomePage : Page
             InvalidateDisplayOutputCache();
         }
 
+        var displayConfiguration = CreateDisplayConfiguration();
         _renderer.ApplySettings(_renderer.Settings with
         {
-            DisplayConfiguration = CreateDisplayConfiguration(),
-            ReferenceWhiteExposureScale = CalculateReferenceWhiteExposureScale(),
+            DisplayConfiguration = displayConfiguration,
+            ReferenceWhiteExposureScale = CalculateReferenceWhiteExposureScale(displayConfiguration.SdrWhiteLevelInNits),
         });
     }
 
@@ -2922,7 +2775,7 @@ public sealed partial class HomePage : Page
     // Single-layer PQ/HLG and standard gain maps use a 203-nit content reference;
     // Apple HDRGainMap defaults to the current display SDR white. App
     // scene-linear units remain anchored at 80 nits internally.
-    private float CalculateReferenceWhiteExposureScale()
+    private float CalculateReferenceWhiteExposureScale(double? displaySdrWhiteNits = null)
     {
         var hasOverride = SdrWhiteOverrideToggle?.IsOn == true
             && SdrWhiteSlider is not null
@@ -2934,7 +2787,7 @@ public sealed partial class HomePage : Page
         }
 
         var targetWhite = Math.Clamp(SdrWhiteSlider!.Value, 80.0, 600.0);
-        return (float)(targetWhite / GetCurrentReferenceWhiteNits());
+        return (float)(targetWhite / GetCurrentReferenceWhiteNits(displaySdrWhiteNits));
     }
 
     private double GetCurrentReferenceWhiteNits(double? displaySdrWhiteNits = null)
@@ -3004,132 +2857,122 @@ public sealed partial class HomePage : Page
 
     private void InvalidateDisplayOutputCache()
     {
-        _displayOutputCacheValid = false;
         _cachedMonitorHandle = IntPtr.Zero;
-        _cachedDxgiPeakNits = null;
-        _cachedDxgiFullFrameNits = null;
-        _cachedDxgiDetails = "DXGI output unavailable";
-        _cachedDxgiDeviceName = null;
+        _cachedDxgiOutput = null;
         _cachedEdidMetadata = null;
     }
 
-    private HdrDisplayConfiguration CreateDisplayConfiguration()
+    private HdrDisplayConfiguration? TryGetAdvancedColorConfiguration()
     {
         if (_displayInformation is null)
         {
-            return HdrDisplayConfiguration.Unknown;
+            return null;
         }
 
         try
         {
-            var advancedColorInfo = _displayInformation.GetAdvancedColorInfo();
-            var kind = advancedColorInfo.CurrentAdvancedColorKind;
-            var sdrWhite = advancedColorInfo.SdrWhiteLevelInNits > 0.0
-                ? advancedColorInfo.SdrWhiteLevelInNits
-                : 80.0;
-            var systemSdrWhite = sdrWhite;
-            var hasReferenceWhiteOverride = SdrWhiteOverrideToggle?.IsOn == true
-                && SdrWhiteSlider is not null
-                && CurrentDocumentUsesReferenceWhite()
-                && SelectedViewModeUsesReferenceWhite();
-            var advancedColorPeak = advancedColorInfo.MaxLuminanceInNits;
-            var advancedColorFullFrame = advancedColorInfo.MaxAverageFullFrameLuminanceInNits;
-            var peakLuminance = advancedColorPeak;
-            var fullFrameLuminance = advancedColorFullFrame;
-            var details = "Windows App SDK DisplayInformation";
-            string? dxgiDisplayDeviceName = null;
-            EdidHdrMetadata? edidMetadata = null;
-
-            if (App.MainWindow is not null)
-            {
-                var hwnd = WindowNative.GetWindowHandle(App.MainWindow);
-                var monitor = MonitorFromWindow(hwnd, MonitorDefaultToNearest);
-                if (_displayOutputCacheValid
-                    && monitor != IntPtr.Zero
-                    && monitor == _cachedMonitorHandle)
-                {
-                    dxgiDisplayDeviceName = _cachedDxgiDeviceName;
-                    edidMetadata = _cachedEdidMetadata;
-                    if (_cachedDxgiPeakNits is > 0.0)
-                    {
-                        peakLuminance = _cachedDxgiPeakNits.Value;
-                        fullFrameLuminance = _cachedDxgiFullFrameNits ?? fullFrameLuminance;
-                        details = $"DXGI output luminance; {_cachedDxgiDetails}; AdvancedColor peak/full-frame {advancedColorPeak:0}/{advancedColorFullFrame:0} nits";
-                    }
-                }
-                else
-                {
-                    var dxgiPeak = TryGetDxgiMaxLuminanceForWindow(
-                        hwnd,
-                        out var dxgiFullFrame,
-                        out var dxgiDetails,
-                        out dxgiDisplayDeviceName);
-                    if (kind == DisplayAdvancedColorKind.HighDynamicRange)
-                    {
-                        _ = EdidHdrMetadataReader.TryReadForDisplay(dxgiDisplayDeviceName, out edidMetadata);
-                    }
-
-                    _cachedMonitorHandle = monitor;
-                    _cachedDxgiPeakNits = dxgiPeak;
-                    _cachedDxgiFullFrameNits = dxgiFullFrame;
-                    _cachedDxgiDetails = dxgiDetails;
-                    _cachedDxgiDeviceName = dxgiDisplayDeviceName;
-                    _cachedEdidMetadata = edidMetadata;
-                    _displayOutputCacheValid = monitor != IntPtr.Zero;
-                    if (dxgiPeak is > 0.0)
-                    {
-                        peakLuminance = dxgiPeak.Value;
-                        fullFrameLuminance = dxgiFullFrame ?? fullFrameLuminance;
-                        details = $"DXGI output luminance; {dxgiDetails}; AdvancedColor peak/full-frame {advancedColorPeak:0}/{advancedColorFullFrame:0} nits";
-                    }
-                }
-            }
-
-            if (kind == DisplayAdvancedColorKind.HighDynamicRange && edidMetadata is not null)
-            {
-                var edidSummary = edidMetadata.MaxFrameAverageLuminanceInNits is > 0.0
-                    ? $"EDID HDR peak/full-frame {edidMetadata.MaxLuminanceInNits:0}/{edidMetadata.MaxFrameAverageLuminanceInNits.Value:0} nits from {edidMetadata.Source}"
-                    : $"EDID HDR peak {edidMetadata.MaxLuminanceInNits:0} nits from {edidMetadata.Source}";
-
-                if (ShouldUseEdidPeakFallback(
-                    peakLuminance,
-                    fullFrameLuminance,
-                    sdrWhite,
-                    edidMetadata.MaxLuminanceInNits))
-                {
-                    peakLuminance = edidMetadata.MaxLuminanceInNits;
-                    fullFrameLuminance = edidMetadata.MaxFrameAverageLuminanceInNits ?? fullFrameLuminance;
-                    details = $"{details}; using {edidSummary} because Windows peak is not reliable";
-                }
-                else
-                {
-                    details = $"{details}; {edidSummary}";
-                }
-            }
-
-            if (hasReferenceWhiteOverride)
-            {
-                details = $"{details}; reference white override {SdrWhiteSlider!.Value:0} nits (auto {GetCurrentReferenceWhiteNits(systemSdrWhite):0} nits; display SDR white {systemSdrWhite:0} nits)";
-            }
-
+            var info = _displayInformation.GetAdvancedColorInfo();
+            var kind = info.CurrentAdvancedColorKind;
             return new HdrDisplayConfiguration(
                 kind.ToString(),
                 kind == DisplayAdvancedColorKind.HighDynamicRange,
-                advancedColorInfo.IsAdvancedColorKindAvailable(DisplayAdvancedColorKind.HighDynamicRange),
-                sdrWhite,
-                peakLuminance,
-                fullFrameLuminance,
-                details);
+                info.IsAdvancedColorKindAvailable(DisplayAdvancedColorKind.HighDynamicRange),
+                info.SdrWhiteLevelInNits,
+                info.MaxLuminanceInNits,
+                info.MaxAverageFullFrameLuminanceInNits,
+                "Windows App SDK DisplayInformation");
         }
-        catch (Exception ex)
+        catch
         {
-            InvalidateDisplayOutputCache();
-            return HdrDisplayConfiguration.Unknown with
-            {
-                Details = $"Display HDR state unavailable: {ex.GetType().Name}"
-            };
+            return null;
         }
     }
+
+    private HdrDisplayConfiguration CreateDisplayConfiguration()
+    {
+        var advancedColor = TryGetAdvancedColorConfiguration();
+        var monitor = App.MainWindow is { } window
+            ? MonitorFromWindow(WindowNative.GetWindowHandle(window), MonitorDefaultToNearest)
+            : IntPtr.Zero;
+
+        // Without an AdvancedColorInfo event, refresh DXGI when the display configuration is requested.
+        if (monitor != _cachedMonitorHandle || (monitor != IntPtr.Zero && advancedColor is null))
+        {
+            var previousOutput = _cachedDxgiOutput;
+            _cachedDxgiOutput = TryGetDxgiOutputForMonitor(monitor);
+            if (monitor != _cachedMonitorHandle || previousOutput?.ColorSpace != _cachedDxgiOutput?.ColorSpace)
+            {
+                _cachedEdidMetadata = null;
+                if ((advancedColor?.IsHighDynamicRange ?? IsDxgiHdrActive(_cachedDxgiOutput))
+                    && _cachedDxgiOutput is { DeviceName: { Length: > 0 } name })
+                {
+                    _ = EdidHdrMetadataReader.TryReadForDisplay(name, out _cachedEdidMetadata, allowUnmatchedMonitor: false);
+                }
+            }
+            _cachedMonitorHandle = monitor;
+        }
+
+        var output = _cachedDxgiOutput;
+        if (advancedColor is null && output is null)
+        {
+            return HdrDisplayConfiguration.Unknown;
+        }
+
+        var isHdr = advancedColor?.IsHighDynamicRange ?? IsDxgiHdrActive(output);
+        var sdrWhite = advancedColor?.SdrWhiteLevelInNits is > 0.0
+            ? advancedColor.SdrWhiteLevelInNits
+            : isHdr && output is { } hdrOutput
+                ? WindowsDisplaySdrWhiteLevel.TryReadNits(hdrOutput.DeviceName) ?? HdrColorMath.ReferenceWhiteNits
+                : HdrColorMath.ReferenceWhiteNits;
+        var peak = output?.MaxLuminance is > 0.0f ? output.Value.MaxLuminance : advancedColor?.MaxLuminanceInNits ?? 0.0;
+        var fullFrame = output?.MaxFullFrameLuminance is > 0.0f
+            ? output.Value.MaxFullFrameLuminance
+            : advancedColor?.MaxAverageFullFrameLuminanceInNits ?? 0.0;
+        var details = output is { } dxgiOutput
+            ? $"DXGI output luminance; {dxgiOutput.DeviceName} max {dxgiOutput.MaxLuminance:0} nits full-frame {dxgiOutput.MaxFullFrameLuminance:0} nits"
+            : advancedColor!.Details;
+        if (output is not null)
+        {
+            details += advancedColor is null
+                ? "; Windows App SDK DisplayInformation unavailable"
+                : $"; AdvancedColor peak/full-frame {advancedColor.MaxLuminanceInNits:0}/{advancedColor.MaxAverageFullFrameLuminanceInNits:0} nits";
+        }
+
+        if (isHdr && _cachedEdidMetadata is { } edid)
+        {
+            var edidSummary = edid.MaxFrameAverageLuminanceInNits is > 0.0
+                ? $"EDID HDR peak/full-frame {edid.MaxLuminanceInNits:0}/{edid.MaxFrameAverageLuminanceInNits.Value:0} nits from {edid.Source}"
+                : $"EDID HDR peak {edid.MaxLuminanceInNits:0} nits from {edid.Source}";
+            if (ShouldUseEdidPeakFallback(peak, fullFrame, sdrWhite, edid.MaxLuminanceInNits))
+            {
+                peak = edid.MaxLuminanceInNits;
+                fullFrame = edid.MaxFrameAverageLuminanceInNits ?? fullFrame;
+                details += $"; using {edidSummary} because Windows peak is not reliable";
+            }
+            else
+            {
+                details += $"; {edidSummary}";
+            }
+        }
+
+        if (SdrWhiteOverrideToggle?.IsOn == true && SdrWhiteSlider is not null
+            && CurrentDocumentUsesReferenceWhite() && SelectedViewModeUsesReferenceWhite())
+        {
+            details += $"; reference white override {SdrWhiteSlider.Value:0} nits (auto {GetCurrentReferenceWhiteNits(sdrWhite):0} nits; display SDR white {sdrWhite:0} nits)";
+        }
+
+        return new HdrDisplayConfiguration(
+            advancedColor?.AdvancedColorKind ?? (isHdr ? nameof(DisplayAdvancedColorKind.HighDynamicRange) : nameof(DisplayAdvancedColorKind.StandardDynamicRange)),
+            isHdr,
+            advancedColor?.IsHighDynamicRangeAvailable ?? isHdr,
+            sdrWhite,
+            peak,
+            fullFrame,
+            details);
+    }
+
+    private static bool IsDxgiHdrActive(OutputDescription1? output) =>
+        output?.ColorSpace == ColorSpaceType.RgbFullG2084NoneP2020;
 
     private void UpdateSdrWhiteControls()
     {
@@ -3226,10 +3069,15 @@ public sealed partial class HomePage : Page
             return;
         }
 
-        PreviewSurface.Clip = new RectangleGeometry
+        var rect = new Windows.Foundation.Rect(0.0, 0.0, PreviewSurface.ActualWidth, PreviewSurface.ActualHeight);
+        if (PreviewSurface.Clip is RectangleGeometry clip)
         {
-            Rect = new Windows.Foundation.Rect(0.0, 0.0, PreviewSurface.ActualWidth, PreviewSurface.ActualHeight)
-        };
+            if (clip.Rect != rect) clip.Rect = rect;
+        }
+        else
+        {
+            PreviewSurface.Clip = new RectangleGeometry { Rect = rect };
+        }
     }
 
     private bool ApplyImageSurfaceSize(double width, double height)
@@ -3250,18 +3098,22 @@ public sealed partial class HomePage : Page
         ImageSurface.Height = targetHeight;
         FallbackImage.Width = ImageSurface.Width;
         FallbackImage.Height = ImageSurface.Height;
-        ImageSurface.Clip = new RectangleGeometry
+        var rect = new Windows.Foundation.Rect(0.0, 0.0, targetWidth, targetHeight);
+        if (ImageSurface.Clip is RectangleGeometry clip)
         {
-            Rect = new Windows.Foundation.Rect(0.0, 0.0, ImageSurface.Width, ImageSurface.Height)
-        };
-        if (!_isZoomPreviewActive) ImageSurface.UpdateLayout();
+            if (clip.Rect != rect) clip.Rect = rect;
+        }
+        else
+        {
+            ImageSurface.Clip = new RectangleGeometry { Rect = rect };
+        }
         if (!_isZoomPreviewActive)
         {
-            ApplySwapChainHostPlacement(targetWidth, targetHeight);
+            ImageSurface.UpdateLayout();
+            UpdateZoomPresentation();
+            UpdateNativeZoomLimits();
         }
 
-        UpdateZoomPresentation();
-        UpdateNativeZoomLimits();
         return changed;
     }
 
@@ -3371,8 +3223,8 @@ public sealed partial class HomePage : Page
 
         var imageLeft = Math.Max(0.0, (ImageViewport.Width - ImageSurface.Width) / 2.0);
         var imageTop = Math.Max(0.0, (ImageViewport.Height - ImageSurface.Height) / 2.0);
-        var contentX = ImageScroller.HorizontalOffset + anchorViewportX;
-        var contentY = ImageScroller.VerticalOffset + anchorViewportY;
+        var contentX = (_layoutScrollX ?? ImageScroller.HorizontalOffset) + anchorViewportX;
+        var contentY = (_layoutScrollY ?? ImageScroller.VerticalOffset) + anchorViewportY;
         var layoutX = (contentX - imageLeft) / ImageSurface.Width;
         var layoutY = (contentY - imageTop) / ImageSurface.Height;
         var scaleX = Math.Abs(ImageInteractionScaleTransform.ScaleX) > 0.0001
@@ -3523,16 +3375,8 @@ public sealed partial class HomePage : Page
         return reportedPeakLooksLikeFullFrame && edidPeakLuminance > reportedPeakLuminance * 1.25;
     }
 
-    private static double? TryGetDxgiMaxLuminanceForWindow(
-        IntPtr hwnd,
-        out double? fullFrameLuminance,
-        out string details,
-        out string? displayDeviceName)
+    private static OutputDescription1? TryGetDxgiOutputForMonitor(IntPtr monitor)
     {
-        fullFrameLuminance = null;
-        details = "DXGI output unavailable";
-        displayDeviceName = null;
-        var monitor = MonitorFromWindow(hwnd, MonitorDefaultToNearest);
         if (monitor == IntPtr.Zero)
         {
             return null;
@@ -3541,11 +3385,6 @@ public sealed partial class HomePage : Page
         try
         {
             using var factory = Vortice.DXGI.DXGI.CreateDXGIFactory1<IDXGIFactory1>();
-            double? firstAttachedPeak = null;
-            double? firstAttachedFullFrame = null;
-            string? firstAttachedDetails = null;
-            string? firstAttachedDisplayDeviceName = null;
-
             for (uint adapterIndex = 0; ; adapterIndex++)
             {
                 var adapterResult = factory.EnumAdapters1(adapterIndex, out var adapter);
@@ -3573,50 +3412,18 @@ public sealed partial class HomePage : Page
                             }
 
                             var description = output6.Description1;
-                            if (!description.AttachedToDesktop)
+                            if (description.AttachedToDesktop && description.Monitor == monitor)
                             {
-                                continue;
+                                return description;
                             }
-
-                            var outputDetails = $"{description.DeviceName} max {description.MaxLuminance:0} nits full-frame {description.MaxFullFrameLuminance:0} nits";
-                            if (description.Monitor == monitor)
-                            {
-                                details = outputDetails;
-                                displayDeviceName = description.DeviceName;
-                                if (description.MaxLuminance <= 0.0f)
-                                {
-                                    return null;
-                                }
-
-                                fullFrameLuminance = description.MaxFullFrameLuminance;
-                                return description.MaxLuminance;
-                            }
-
-                            if (description.MaxLuminance <= 0.0f)
-                            {
-                                continue;
-                            }
-
-                            firstAttachedPeak ??= description.MaxLuminance;
-                            firstAttachedFullFrame ??= description.MaxFullFrameLuminance;
-                            firstAttachedDetails ??= outputDetails;
-                            firstAttachedDisplayDeviceName ??= description.DeviceName;
                         }
                     }
                 }
             }
-
-            if (firstAttachedPeak is not null)
-            {
-                fullFrameLuminance = firstAttachedFullFrame;
-                details = $"{firstAttachedDetails}; monitor handle match unavailable";
-                displayDeviceName = firstAttachedDisplayDeviceName;
-                return firstAttachedPeak;
-            }
         }
-        catch (Exception ex)
+        catch
         {
-            details = $"DXGI output unavailable: {ex.GetType().Name}";
+            // This probe is optional when DisplayInformation is available.
         }
 
         return null;

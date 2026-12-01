@@ -514,6 +514,48 @@ public sealed partial class D3D11HdrRenderPipeline : IHdrRenderPipeline, IDispos
         }
     }
 
+    internal bool TryRedrawInteractive(HdrRenderViewport viewport)
+    {
+        // A newer input frame can replace this one if the renderer is busy.
+        if (!_renderOperationGate.Wait(0))
+        {
+            return false;
+        }
+
+        try
+        {
+            if (_document is null || _swapChain is null || _primaryTextureView is null
+                || _pixelWidth != viewport.PixelWidth || _pixelHeight != viewport.PixelHeight)
+            {
+                return false;
+            }
+
+            _renderImageLayout = viewport.ImageLayout;
+            _isInteractiveRedraw = true;
+            _interactiveFramePresented = false;
+            if (_loadedGainMapMode)
+            {
+                RenderGainMap(invalidateAnalysis: false);
+            }
+            else
+            {
+                RenderBaseImage(_document, invalidateAnalysis: false);
+            }
+
+            return _interactiveFramePresented;
+        }
+        catch (SharpGenException ex) when (IsDeviceLost(ex))
+        {
+            // The settled redraw uses the normal device recovery path.
+            return false;
+        }
+        finally
+        {
+            _isInteractiveRedraw = false;
+            _renderOperationGate.Release();
+        }
+    }
+
     private async Task ExecuteRedrawCoreAsync(
         HdrRenderViewport viewport,
         CancellationToken cancellationToken)
@@ -1503,6 +1545,13 @@ public sealed partial class D3D11HdrRenderPipeline : IHdrRenderPipeline, IDispos
         _context.PSSetConstantBuffer(0, _gainMapConstantsBuffer);
         DrawWithViewerTools();
 
+        if (_isInteractiveRedraw)
+        {
+            _context.PSUnsetShaderResources(0, 2);
+            PresentImageFrame();
+            return;
+        }
+
         var frameAnalysis = AnalyzeBackBufferIfPending();
         LastFrameHasVisiblePixels = frameAnalysis.HasVisiblePixels;
         _context.PSUnsetShaderResources(0, 2);
@@ -1577,6 +1626,12 @@ public sealed partial class D3D11HdrRenderPipeline : IHdrRenderPipeline, IDispos
             DrawD2DBaseColorManagedImageGraph();
 
             d2dStage = "present D2D color-managed frame";
+            if (_isInteractiveRedraw)
+            {
+                PresentImageFrame();
+                return true;
+            }
+
             var colorManagedFrameAnalysis = AnalyzeBackBufferIfPending();
             LastFrameHasVisiblePixels = colorManagedFrameAnalysis.HasVisiblePixels;
             PresentImageFrame();
@@ -1603,6 +1658,11 @@ public sealed partial class D3D11HdrRenderPipeline : IHdrRenderPipeline, IDispos
         if (_d2dContext is null || _d2dContext2 is null || _wicFactory is null)
         {
             throw new InvalidOperationException("D2D or WIC resources have not been created.");
+        }
+
+        if (_isInteractiveRedraw && string.Equals(_d2dBasePath, document.Path, StringComparison.OrdinalIgnoreCase))
+        {
+            return _d2dBaseImageSource is not null && _d2dBaseColorManagement is not null;
         }
 
         var lastWriteTimeUtc = File.GetLastWriteTimeUtc(document.Path);
@@ -1827,6 +1887,13 @@ public sealed partial class D3D11HdrRenderPipeline : IHdrRenderPipeline, IDispos
         _context.PSSetSampler(0, _linearClampSampler);
         _context.PSSetConstantBuffer(0, _gainMapConstantsBuffer);
         DrawWithViewerTools();
+
+        if (_isInteractiveRedraw)
+        {
+            _context.PSUnsetShaderResources(0, 1);
+            PresentImageFrame();
+            return;
+        }
 
         var frameAnalysis = AnalyzeBackBufferIfPending();
         LastFrameHasVisiblePixels = frameAnalysis.HasVisiblePixels;

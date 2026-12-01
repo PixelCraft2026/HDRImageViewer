@@ -63,6 +63,11 @@ public sealed partial class HomePage
             {
                 DrawChromaticity();
             }
+
+            if (analysis)
+            {
+                DrawPreviewScopes();
+            }
         }
         catch (Exception ex)
         {
@@ -151,6 +156,7 @@ public sealed partial class HomePage
         PixelSampleText.Text = Localization.GetString("PixelSampleText.Text");
         HistogramWhiteText.Text = Localization.GetString("HistogramWhiteText.Text");
         DrawHistogram();
+        DrawPreviewScopes();
         ClearChromaticitySample();
         GamutSummaryText.Text = Localization.GetString("GamutSummaryText.Text");
         DrawChromaticity();
@@ -484,6 +490,7 @@ public sealed partial class HomePage
             }
 
             DrawHistogram();
+            DrawPreviewScopes();
             ClearChromaticitySample();
             DrawChromaticity();
         }

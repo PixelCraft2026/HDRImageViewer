@@ -22,7 +22,8 @@ public sealed record WicImageProbeResult(
     int? TiffSampleFormat = null,
     int? TiffPhotometricInterpretation = null,
     string? TiffIccProfileName = null,
-    GainMapColorGamut IccColorGamut = GainMapColorGamut.Unknown)
+    GainMapColorGamut IccColorGamut = GainMapColorGamut.Unknown,
+    bool HasTiffGainMap = false)
 {
     public bool IsJpegXr =>
         string.Equals(Extension, ".jxr", StringComparison.OrdinalIgnoreCase)
@@ -95,9 +96,11 @@ public sealed record WicImageProbeResult(
         || IsTiffFloatingPoint;
 
     public HdrImageKind SuggestedKind =>
-        IsJpegXr || HasHdrColorSpaceHint || IsPngHdr || IsTiffFloatingPoint
-            ? HdrImageKind.SingleLayerHdr
-            : HdrImageKind.StandardDynamicRange;
+        HasTiffGainMap
+            ? HdrImageKind.GainMap
+            : IsJpegXr || HasHdrColorSpaceHint
+                ? HdrImageKind.SingleLayerHdr
+                : HdrImageKind.StandardDynamicRange;
 
     public string DisplayName
     {
@@ -106,6 +109,11 @@ public sealed record WicImageProbeResult(
             var baseName = IsJpegXr
                 ? "JPEG XR"
                 : IsPng ? "PNG" : IsTiff ? "TIFF" : "WIC image";
+            if (HasTiffGainMap)
+            {
+                return "TIFF ISO 21496-1 gain map";
+            }
+
             if (IsPngHdr)
             {
                 return $"{baseName} {PngTransferName}";
@@ -126,7 +134,8 @@ public sealed record WicImageProbeResult(
     }
 
     public string TransferSummary =>
-        IsTiffPq
+        HasTiffGainMap ? "SDR/ICC base + ISO 21496-1 gain map"
+            : IsTiffPq
             ? $"PQ ({TiffIccProfileName ?? "TIFF ICC"})"
             : IsTiffFloatingPoint
             ? "Scene-linear floating point"
@@ -220,7 +229,8 @@ public sealed record WicImageProbeResult(
     }
 
     public string DisplayStatus =>
-        IsTiffPq
+        HasTiffGainMap ? "TIFF SubIFD contains an ISO 21496-1 gain map for HDR reconstruction."
+            : IsTiffPq
             ? $"TIFF ICC marks this image as {TiffIccProfileName}; decoding as 16-bit HDR."
             : IsTiffFloatingPoint
             ? "Floating-point TIFF detected; decoding through WIC as linear RGBA16F HDR when supported."

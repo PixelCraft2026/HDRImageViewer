@@ -1392,4 +1392,22 @@ Ciemne odfiltrowane {3} · Bez prawidłowych współrzędnych {4}</value>
   <data name="AnalysisLuminanceHeatmapUnavailable" xml:space="preserve">
     <value>Procesor graficzny nie mógł narysować mapy cieplnej. Wyświetlany jest oryginalny podgląd.</value>
   </data>
+  <data name="ScopesTitle.Text" xml:space="preserve">
+    <value>Monitory sygnału</value>
+  </data>
+  <data name="ScopeSkinTone" xml:space="preserve">
+    <value>Odniesienie odcienia skóry</value>
+  </data>
+  <data name="ScopeWaveform" xml:space="preserve">
+    <value>Przebieg luminancji</value>
+  </data>
+  <data name="ScopeRgbParade" xml:space="preserve">
+    <value>Parada RGB</value>
+  </data>
+  <data name="ScopeVectorscope" xml:space="preserve">
+    <value>Wektorskop</value>
+  </data>
+  <data name="ScopesRefreshToolTip" xml:space="preserve">
+    <value>Odśwież monitory i próbkowanie pikseli</value>
+  </data>
 </root>

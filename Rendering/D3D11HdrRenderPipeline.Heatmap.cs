@@ -21,6 +21,8 @@ public sealed partial class D3D11HdrRenderPipeline
     private ID3D11Texture2D? _heatmapPixels;
     private ID3D11RenderTargetView? _heatmapPixelsTarget;
     private ID3D11ShaderResourceView? _heatmapPixelsView;
+    private bool _isInteractiveRedraw;
+    private bool _interactiveFramePresented;
     internal HeatmapPresentation HeatmapState { get; private set; }
     internal event Action? HeatmapPresentationChanged;
 
@@ -102,7 +104,16 @@ public sealed partial class D3D11HdrRenderPipeline
             ReleaseHeatmapPixels();
         }
 
-        _swapChain!.Present(1, PresentFlags.None).CheckError();
+        var result = _isInteractiveRedraw
+            ? _swapChain!.Present(0, PresentFlags.DoNotWait)
+            : _swapChain!.Present(1, PresentFlags.None);
+        if (_isInteractiveRedraw && result == Vortice.DXGI.ResultCode.WasStillDrawing)
+        {
+            return;
+        }
+
+        result.CheckError();
+        _interactiveFramePresented = _isInteractiveRedraw;
         SetHeatmapState(state);
     }
 

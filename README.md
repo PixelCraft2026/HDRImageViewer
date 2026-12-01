@@ -2,6 +2,16 @@
 
 HDR Image Viewer 是一个面向 Windows 的 WinUI 3 图片查看器，重点支持 HDR 静态图片、gain map 图片和常见 HDR 容器的探测/预览。项目仍在快速开发中，当前目标是把 Ultra HDR、HEIF/AVIF、JPEG XL、OpenEXR 等格式的打开、显示、裁剪和导出流程逐步做完整。
 
+## Fork 改动
+
+本分支由 PixelCraft2026 基于 [上游 HDR Image Viewer v1.0.49](https://github.com/linyusenzz/HDRImageViewer/releases/tag/v1.0.49) 修改，改动记录日期为 2026-12-01，沿用 GPLv3 或后续版本授权。
+
+- 识别带 ISO 21496-1 增益图的 TIFF 并重建 HDR，修复部分 PNG 和 TIFF 打开时的解码问题。
+- 在系统自动模式下读取 Windows 的 SDR 白点，改善 HDR 亮度映射。
+- 在分析面板加入直方图、亮度波形、RGB 分量波形和彩色矢量示波器。矢量示波器含肤色参考线。
+- 支持单击切换适合屏幕与实际大小、平滑滚轮缩放和按住左键平移。
+- 支持打开动态照片时自动播放。系统缺少 HEVC 解码器时，SDR 动态片段可使用用户自行安装的 FFmpeg 回退播放。
+
 ## 当前能力
 
 - WinUI 3 图片查看界面：文件打开、拖放、文件夹导航、缩略图胶片栏、查看器缩放/平移、沉浸式预览、裁剪 UI。
@@ -20,7 +30,7 @@ HDR Image Viewer 是一个面向 Windows 的 WinUI 3 图片查看器，重点支
 | --- | --- | --- | --- | --- |
 | JPEG / JPG | 已支持 | SDR（含广色域 P3/Adobe RGB 保真）；Ultra HDR / Adobe / ISO 21496 / Apple gain map 已支持 | SDR 已支持；Ultra HDR 使用 `ultrahdr_app.exe` | JPEG APP2/XMP 探测会解析 Adobe XMP、ISO 21496-1 APP2、Apple HDRGainMap 和 ICC base gamut。 |
 | PNG | 已支持 | SDR（含广色域）/ 高位深 / cICP PQ/HLG 元数据探测 | SDR 与 16-bit HDR PNG 已支持 | 支持 ICC（P3/BT.2020/Adobe RGB/ProPhoto）、cICP PQ/HLG 与透明通道合成。 |
-| TIFF / TIF | 已支持 | SDR / 高位深 / 浮点 TIFF 路径 | SDR 与 32-bit 浮点 HDR TIFF 已支持 | 通过 WIC 解码，浮点/高位深/广色域图像会进入扩展色域或 HDR 路径。 |
+| TIFF / TIF | 已支持 | SDR、高位深、浮点 TIFF、以 SDR 为底图的 ISO 21496-1 增益图 | SDR 与 32-bit 浮点 HDR TIFF 已支持 | 通过 WIC 解码，并从 TIFF 子目录读取增益图。 |
 | JPEG XR / WDP / HDP | 已支持 | 优先 WIC FP16/scRGB；失败时回退到 WinRT RGBA16/RGBA8 预览 | 单层 FP16 scRGB JXR 导出已支持 | 依赖 Windows WIC / Windows Imaging 解码与编码能力。 |
 | HEIF / HEIC | 已支持 | 单层 PQ/HLG、广色域 SDR、Apple 辅助 gain map 和 ISO tmap 已支持 | 单层 HDR 使用 `heif-enc.exe`；ISO Gain Map 使用 `ultrahdr_app.exe` | 单层 HDR 与 aux/tmap 优先走进程内 LibHeifSharp；primary/base 走 Windows Imaging。 |
 | AVIF | 已支持 | 单层 PQ/HLG、广色域 SDR 和 ISO tmap gain map 已支持 | 单层 HDR 使用 `avifenc.exe`；ISO Gain Map 使用 `ultrahdr_app.exe` | 单层 HDR 与 ISO `tmap` gain map 均通过进程内 LibHeifSharp + ISO 元数据读取器直接解码。 |

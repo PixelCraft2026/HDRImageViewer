@@ -12,7 +12,7 @@ public static class EdidHdrMetadataReader
 {
     private const int DisplayDeviceActive = 0x1;
 
-    public static bool TryReadForDisplay(string? displayDeviceName, out EdidHdrMetadata metadata)
+    public static bool TryReadForDisplay(string? displayDeviceName, out EdidHdrMetadata metadata, bool allowUnmatchedMonitor = true)
     {
         if (!string.IsNullOrWhiteSpace(displayDeviceName)
             && TryGetMonitorHardwareId(displayDeviceName, out var monitorHardwareId)
@@ -21,7 +21,8 @@ public static class EdidHdrMetadataReader
             return true;
         }
 
-        return TryReadBestAttachedMetadata(out metadata);
+        metadata = default!;
+        return allowUnmatchedMonitor && TryReadBestAttachedMetadata(out metadata);
     }
 
     private static bool TryGetMonitorHardwareId(string displayDeviceName, out string monitorHardwareId)

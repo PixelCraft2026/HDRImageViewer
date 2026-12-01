@@ -6,17 +6,18 @@ the implementation because the experimental zoom code is not ready to merge.
 
 ## Current Viewer
 
-`HdrSwapChainHost` is a `PreviewSurface` sibling that stretches to the visible
-viewport. `ImageSurface` remains the scroll extent for pan, fallback, crop, and
-Live Photo chrome.
+`HdrSwapChainHost` stretches to the visible viewport inside a clipped grid.
+`ImageSurface` remains the scroll extent for pan, fallback, crop, and Live Photo
+chrome.
 
 - Wheel and touchpad input update `_zoomScale` and the logical `ImageSurface`
   size used by `ScrollViewer`.
-- During the zoom animation, `SwapChainZoomPreviewTransform` scales the
-  current HDR frame around the pointer. GPU `ImageLayout` is committed after
-  the gesture settles so the preview stays at 16 ms even when redraw is busy.
-- Shader `ImageLayout` maps the viewport onto the logical image; pan and the
-  settled zoom call `RedrawAsync` without `ResizeBuffers`.
+- Zoom and pan update the shader's `ImageLayout`. The GPU surface stays at the
+  physical viewport size, and the XAML host clip exposes the themed background
+  outside the visible image.
+- Each interactive render uses the latest pointer offset and skips waiting
+  for a busy swap chain. The settled render submits the final image and
+  refreshes preview analysis.
 - `ResizeBuffers` runs only when the physical preview size or DPI changes.
 - Do not assign `HdrSwapChainHost.Width`/`Height` from the zoomed image size.
   `SwapChainPanel` has no natural size; a 0×0 host presents a blank frame.
@@ -26,7 +27,13 @@ and pan. Native `ZoomFactor` is included in the renderer's visible image layout
 during a gesture, then baked into the logical image size and reset to 1 on
 completion. Starting native manipulation clears any pending wheel anchor so
 two-finger panning cannot be snapped back to an older offset. Mouse wheel commands
-are handled before the scroller's default wheel behavior; Ctrl always zooms.
+are handled before the scroller's default wheel behavior. The wheel smoothly
+zooms around the pointer by default. Users can select folder navigation in
+Settings and use Ctrl+wheel to zoom.
+
+Clicking the image at fit switches to 100% at the pointer. Clicking at any
+other scale returns to fit. A left-button drag pans a scrollable image and
+releasing after a drag keeps the current zoom.
 
 ## Experimental Branch Summary
 

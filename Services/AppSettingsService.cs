@@ -30,7 +30,7 @@ public sealed class AppUserSettings
     public const int MinAdjacentPreloadRadius = 1;
     public const int MaxAdjacentPreloadRadius = 12;
 
-    public MouseWheelBehavior MouseWheelBehavior { get; set; } = MouseWheelBehavior.NavigateImages;
+    public MouseWheelBehavior MouseWheelBehavior { get; set; } = MouseWheelBehavior.ZoomImage;
 
     public AppTheme Theme { get; set; } = AppTheme.System;
 
