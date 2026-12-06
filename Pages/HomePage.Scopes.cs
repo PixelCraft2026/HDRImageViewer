@@ -23,23 +23,23 @@ public sealed partial class HomePage
         VectorscopePlot.Configure(PreviewScopePlot.ScopeKind.Vectorscope, vectorscope, emptyText);
     }
 
-    private PreviewScopes? GetCurrentPreviewScopes()
+    private LuminanceSnapshot? GetCurrentAnalysisSnapshot()
     {
         var snapshot = _renderer.AnalysisSnapshot;
-        return snapshot is not null && snapshot.Version == _renderer.PreviewVersion ? snapshot.Scopes : null;
+        return snapshot is not null && snapshot.Version == _renderer.PreviewVersion ? snapshot : null;
     }
 
     private void PreviewScope_Expanding(Expander sender, ExpanderExpandingEventArgs args)
     {
         if (sender.Content is PreviewScopePlot plot)
         {
-            plot.SetData(GetCurrentPreviewScopes());
+            plot.SetData(GetCurrentAnalysisSnapshot()?.Scopes);
         }
     }
 
     private void DrawPreviewScopes()
     {
-        var data = GetCurrentPreviewScopes();
+        var data = GetCurrentAnalysisSnapshot()?.Scopes;
         if (WaveformScopeExpander.IsExpanded)
         {
             WaveformPlot.SetData(data);

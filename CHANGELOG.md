@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Added a libavif fallback for SDR AVIF previews and filmstrip thumbnails when Windows Imaging cannot decode the file.
+- Added independent viewer windows through the New window command and file picker. Opening a group from File Explorer uses one window and limits its filmstrip and navigation to the selected images. A single file opens with normal folder navigation.
+- Expanded the SDR range to fill the histogram, luminance waveform, and RGB parade for SDR photos. HDR photos retain exposure stops above SDR white. The vectorscope is now second, after the histogram, and opens expanded.
+
 ## 1.0.49.0 - 2026-11-24
 
 - Added a luminance heatmap with a localized, eight-band nit legend. The overlay uses the same displayed luminance as the pixel probe, including for HDR, SDR and gain-map images.

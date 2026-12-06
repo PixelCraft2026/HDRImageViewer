@@ -3,11 +3,9 @@ using Xunit;
 
 namespace HdrImageViewer.Tests;
 
-// ViewerSessionState is a static holder, so these tests always call SaveImage
-// first to put it into a known state. xUnit runs tests within one class
-// sequentially, which keeps the shared static safe here.
 public class ViewerSessionStateTests : IDisposable
 {
+    private readonly ViewerSessionState _session = new();
     private readonly string _tempDirectory;
 
     public ViewerSessionStateTests()
@@ -32,9 +30,9 @@ public class ViewerSessionStateTests : IDisposable
     public void TryGetLastImage_ReturnsFalse_WhenCurrentImageMissing()
     {
         var missing = Path.Combine(_tempDirectory, "missing.jpg");
-        ViewerSessionState.SaveImage(missing, [missing], hasExplicitNavigationPaths: false);
+        _session.SaveImage(missing, [missing], hasExplicitNavigationPaths: false);
 
-        Assert.False(ViewerSessionState.TryGetLastImage(out _, out _, out _));
+        Assert.False(_session.TryGetLastImage(out _, out _, out _));
     }
 
     [Fact]
@@ -42,9 +40,9 @@ public class ViewerSessionStateTests : IDisposable
     {
         var existing = CreateFile("a.jpg");
         var stale = Path.Combine(_tempDirectory, "deleted.jpg");
-        ViewerSessionState.SaveImage(existing, [existing, stale], hasExplicitNavigationPaths: true);
+        _session.SaveImage(existing, [existing, stale], hasExplicitNavigationPaths: true);
 
-        Assert.True(ViewerSessionState.TryGetLastImage(out var path, out var navigationPaths, out var hasExplicit));
+        Assert.True(_session.TryGetLastImage(out var path, out var navigationPaths, out var hasExplicit));
         Assert.Equal(existing, path);
         Assert.True(hasExplicit);
         Assert.NotNull(navigationPaths);
@@ -57,9 +55,9 @@ public class ViewerSessionStateTests : IDisposable
     {
         var existing = CreateFile("b.jpg");
         var upperCased = existing.ToUpperInvariant();
-        ViewerSessionState.SaveImage(existing, [existing, upperCased], hasExplicitNavigationPaths: false);
+        _session.SaveImage(existing, [existing, upperCased], hasExplicitNavigationPaths: false);
 
-        Assert.True(ViewerSessionState.TryGetLastImage(out _, out var navigationPaths, out _));
+        Assert.True(_session.TryGetLastImage(out _, out var navigationPaths, out _));
         Assert.NotNull(navigationPaths);
         Assert.Single(navigationPaths);
     }
@@ -69,12 +67,12 @@ public class ViewerSessionStateTests : IDisposable
     {
         var current = CreateFile("c.jpg");
         var doomed = CreateFile("d.jpg");
-        ViewerSessionState.SaveImage(current, [current, doomed], hasExplicitNavigationPaths: true);
+        _session.SaveImage(current, [current, doomed], hasExplicitNavigationPaths: true);
 
         // SaveImage must not pre-filter: deletion after save is detected at read time.
         File.Delete(doomed);
 
-        Assert.True(ViewerSessionState.TryGetLastImage(out _, out var navigationPaths, out _));
+        Assert.True(_session.TryGetLastImage(out _, out var navigationPaths, out _));
         Assert.NotNull(navigationPaths);
         Assert.DoesNotContain(doomed, navigationPaths);
     }
@@ -83,11 +81,26 @@ public class ViewerSessionStateTests : IDisposable
     public void Clear_RemovesCurrentImageAndNavigationState()
     {
         var existing = CreateFile("clear.jpg");
-        ViewerSessionState.SaveImage(existing, [existing], hasExplicitNavigationPaths: true);
+        _session.SaveImage(existing, [existing], hasExplicitNavigationPaths: true);
 
-        ViewerSessionState.Clear();
+        _session.Clear();
 
-        Assert.False(ViewerSessionState.TryGetLastImage(out _, out _, out _));
+        Assert.False(_session.TryGetLastImage(out _, out _, out _));
+    }
+
+    [Fact]
+    public void ClearingOneWindowSessionLeavesAnotherWindowImageOpen()
+    {
+        var left = CreateFile("left.jpg");
+        var right = CreateFile("right.jpg");
+        var otherSession = new ViewerSessionState();
+        _session.SaveImage(left, [left], hasExplicitNavigationPaths: true);
+        otherSession.SaveImage(right, [right], hasExplicitNavigationPaths: true);
+
+        _session.Clear();
+
+        Assert.True(otherSession.TryGetLastImage(out var path, out _, out _));
+        Assert.Equal(right, path);
     }
 
     private string CreateFile(string name)

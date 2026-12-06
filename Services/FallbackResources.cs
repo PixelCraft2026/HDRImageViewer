@@ -429,6 +429,7 @@ internal static class FallbackResources
         ["ViewerCommandExport"] = "导出",
         ["ViewerCommandInfo"] = "信息",
         ["ViewerCommandOpen"] = "打开",
+        ["ViewerCommandNewWindow"] = "新建窗口",
         ["ViewerCropHint"] = "拖动边框调整裁剪范围。",
         ["ViewerCropOutput"] = "输出选项",
         ["ViewerFilmstripToggle"] = "显示或隐藏缩略图 (B)",

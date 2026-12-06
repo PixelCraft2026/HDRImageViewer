@@ -2,7 +2,7 @@ using System.Numerics;
 
 namespace HdrImageViewer.Rendering;
 
-internal sealed class PreviewScopes(float sdrWhiteNits)
+internal sealed class PreviewScopes(float sdrWhiteNits, bool includeHdrRange = true)
 {
     public const int WaveformWidth = 192;
     public const int WaveformHeight = 160;
@@ -16,6 +16,7 @@ internal sealed class PreviewScopes(float sdrWhiteNits)
     public int[] Blue { get; } = new int[WaveformWidth * WaveformHeight];
     public int[] Chroma { get; } = new int[VectorscopeSize * VectorscopeSize];
     public int Count { get; private set; }
+    public bool IncludesHdrRange { get; } = includeHdrRange;
     public float SdrWhiteNits { get; } = float.IsFinite(sdrWhiteNits) && sdrWhiteNits > 0
         ? sdrWhiteNits
         : HdrColorMath.ReferenceWhiteNits;
@@ -64,7 +65,7 @@ internal sealed class PreviewScopes(float sdrWhiteNits)
 
     private int WaveformIndex(int column, float nits)
     {
-        var position = LuminanceSnapshot.ChannelPosition(nits, SdrWhiteNits);
+        var position = LuminanceSnapshot.ChannelPosition(nits, SdrWhiteNits, IncludesHdrRange);
         var level = Math.Min((int)(position * WaveformHeight), WaveformHeight - 1);
         return ((WaveformHeight - 1 - level) * WaveformWidth) + column;
     }

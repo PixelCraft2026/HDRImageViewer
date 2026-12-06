@@ -145,6 +145,7 @@
                 <AppBarButton.Icon><FontIcon Glyph="&#xE9D9;" /></AppBarButton.Icon>
             </AppBarButton>
             <CommandBar.SecondaryCommands>
+                <AppBarButton x:Name="NewViewerWindowButton" AutomationProperties.AutomationId="NewViewerWindowButton" Icon="NewWindow" Click="NewViewerWindow_Click" />
                 <AppBarButton x:Name="TopBatchExportButton" AutomationProperties.AutomationId="BatchExportButton" Icon="Folder" Click="BatchExport_Click" />
                 <AppBarButton x:Name="ReloadImageButton" AutomationProperties.AutomationId="ReloadImageButton" Icon="Refresh" Click="ReloadImage_Click" IsEnabled="{x:Bind ViewModel.HasImage, Mode=OneWay}" />
                 <AppBarSeparator />
@@ -1286,8 +1287,8 @@
                                             </Grid>
                                             <Grid Grid.Row="1" Margin="0,0,0,4">
                                                 <Grid.ColumnDefinitions><ColumnDefinition /><ColumnDefinition /></Grid.ColumnDefinitions>
-                                                <TextBlock Text="SDR" HorizontalAlignment="Center" Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                                                <Border Grid.Column="1" BorderThickness="1,0,0,0" BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}">
+                                                <TextBlock x:Name="HistogramSdrRangeLabel" Text="SDR" Grid.ColumnSpan="2" HorizontalAlignment="Center" Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                                <Border x:Name="HistogramHdrRangeLabel" Grid.Column="1" Visibility="Collapsed" BorderThickness="1,0,0,0" BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}">
                                                     <TextBlock Text="HDR" HorizontalAlignment="Center" Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                                                 </Border>
                                             </Grid>
@@ -1303,6 +1304,11 @@
                                         </Grid>
                                     </Border>
                                 </Expander>
+                                <Expander x:Name="VectorscopeExpander" IsExpanded="True" Padding="6" Expanding="PreviewScope_Expanding"
+                                          HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"
+                                          AutomationProperties.AutomationId="VectorscopeExpander">
+                                    <local:PreviewScopePlot x:Name="VectorscopePlot" />
+                                </Expander>
                                 <Expander x:Name="WaveformScopeExpander" Padding="6" Expanding="PreviewScope_Expanding"
                                           HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"
                                           AutomationProperties.AutomationId="WaveformScopeExpander">
@@ -1312,11 +1318,6 @@
                                           HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"
                                           AutomationProperties.AutomationId="ParadeScopeExpander">
                                     <local:PreviewScopePlot x:Name="ParadePlot" />
-                                </Expander>
-                                <Expander x:Name="VectorscopeExpander" Padding="6" Expanding="PreviewScope_Expanding"
-                                          HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"
-                                          AutomationProperties.AutomationId="VectorscopeExpander">
-                                    <local:PreviewScopePlot x:Name="VectorscopePlot" />
                                 </Expander>
                             </StackPanel>
                             <Grid ColumnSpacing="16">

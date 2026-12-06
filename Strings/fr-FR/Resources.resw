@@ -1284,6 +1284,9 @@ Sombres filtrés {3} · Sans coordonnées valides {4}</value>
   <data name="GamutClassificationHelp.Text" xml:space="preserve">
     <value>Les croix signalent les chromaticités non physiques hors du lieu spectral, que la reconstruction HDR peut produire. Le pourcentage porte sur les coordonnées xy valides après filtrage, y compris hors du graphique. La tolérance de bord vaut une demi-cellule. Le filtre sombre ne modifie que les statistiques de gamut, pas l’image, les histogrammes de luminance ni les valeurs échantillonnées.</value>
   </data>
+  <data name="ViewerCommandNewWindow" xml:space="preserve">
+    <value>Nouvelle fenêtre</value>
+  </data>
   <data name="ViewerCommandOpen" xml:space="preserve">
     <value>Ouvrir</value>
   </data>

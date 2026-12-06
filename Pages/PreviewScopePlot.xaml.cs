@@ -120,11 +120,11 @@ public sealed partial class PreviewScopePlot : UserControl
         }
         else
         {
-            DrawWaveform(raster.Bitmap, _kind == ScopeKind.Parade, _data!.SdrWhiteNits, colors);
+            DrawWaveform(raster.Bitmap, _kind == ScopeKind.Parade, _data!, colors);
         }
     }
 
-    private void DrawWaveform(WriteableBitmap bitmap, bool parade, float whiteNits, Color[] colors)
+    private void DrawWaveform(WriteableBitmap bitmap, bool parade, PreviewScopes data, Color[] colors)
     {
         const double left = 43;
         const double top = 9;
@@ -134,14 +134,29 @@ public sealed partial class PreviewScopePlot : UserControl
         var height = bottom - top;
         var grid = PreviewScopeSurface.BorderBrush;
         var text = PreviewScopeScaleText.Foreground;
+        var whiteNits = data.SdrWhiteNits;
 
-        for (var index = 0; index <= 4; index++)
+        void DrawLevel(double position, string label, bool isWhite = false, bool dashed = false)
         {
-            // Same transfer as the histogram, with SDR white at the midpoint.
-            var y = index == 0 ? bottom : bottom - height * (0.5 + (index - 1) / 6.0);
-            var label = index switch { 0 => "0", 1 => $"{whiteNits:0.#}", _ => $"+{(index - 1) * 2} EV" };
-            AddScopeLine(left, y, right, y, index == 1 ? text : grid, dashed: index is 2 or 3);
+            var y = bottom - (height * position);
+            AddScopeLine(left, y, right, y, isWhite ? text : grid, dashed);
             AddScopeLabel(label, left - 5, y, text, rightAligned: true);
+        }
+
+        DrawLevel(0, "0");
+        if (data.IncludesHdrRange)
+        {
+            DrawLevel(0.5, $"{whiteNits:0.#}", isWhite: true);
+            for (var stop = 2; stop <= 6; stop += 2)
+            {
+                DrawLevel(0.5 + stop / 12.0, $"+{stop} EV", dashed: stop < 6);
+            }
+        }
+        else
+        {
+            var halfWhite = whiteNits * 0.5f;
+            DrawLevel(LuminanceSnapshot.ChannelPosition(halfWhite, whiteNits, includeHdrRange: false), $"{halfWhite:0.#}");
+            DrawLevel(1, $"{whiteNits:0.#}", isWhite: true);
         }
 
         var divisions = parade ? 3 : 4;

@@ -45,6 +45,17 @@ public sealed class ThumbnailAlphaTests
     }
 
     [Fact]
+    public void SdrAvifRequiresTheThumbnailDecodeRouteWithTheBundledFallback()
+    {
+        const string path = "photo.avif";
+        var probe = new HeifAvifProbeResult(true, "avif", ["avif"], 1, "av01", ["av01"],
+            "nclx", 1, 13, 6, true, 8, false, false, false, false);
+        var document = new HdrImageDocument(path, path, DecoderCatalog.Describe(path, heifAvifProbe: probe), HeifAvifProbe: probe);
+        Assert.Equal(HdrImageKind.StandardDynamicRange, document.Format.Kind);
+        Assert.True(ThumbnailDecodePolicy.RequiresPixelDecode(document));
+    }
+
+    [Fact]
     public void OrdinarySdrPngKeepsTheCachedShellRoute()
     {
         var document = new HdrImageDocument("photo.png", "photo.png", DecoderCatalog.Describe("photo.png"));

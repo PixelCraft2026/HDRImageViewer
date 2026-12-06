@@ -1,4 +1,4 @@
-﻿using HdrImageViewer.Infrastructure;
+using HdrImageViewer.Infrastructure;
 using HdrImageViewer.Rendering;
 using HdrImageViewer.Models;
 using HdrImageViewer.Presentation;
@@ -138,6 +138,10 @@ public sealed partial class HomePage : Page
     public ImageWorkspaceViewModel ViewModel { get; } = new();
 
     public RangeObservableCollection<FilmstripImageItem> FilmstripItems { get; } = [];
+
+    internal MainWindow? OwnerWindow { get; set; }
+
+    private readonly ViewerSessionState _viewerSession = new();
 
     public static Visibility BoolToVisibility(bool value) =>
         value ? Visibility.Visible : Visibility.Collapsed;
@@ -419,12 +423,12 @@ public sealed partial class HomePage : Page
     {
         try
         {
-            if (_isShutDown || !IsLoaded || App.MainWindow is null || _lifetimeToken.IsCancellationRequested)
+            if (_isShutDown || !IsLoaded || OwnerWindow is not { } window || _lifetimeToken.IsCancellationRequested)
             {
                 return;
             }
 
-            var hwnd = WindowNative.GetWindowHandle(App.MainWindow);
+            var hwnd = WindowNative.GetWindowHandle(window);
             var monitor = MonitorFromWindow(hwnd, MonitorDefaultToNearest);
             if (_displayInformation is not null && monitor != IntPtr.Zero && monitor == _cachedMonitorHandle)
             {
@@ -492,7 +496,7 @@ public sealed partial class HomePage : Page
             AttachSettingsChanged();
             _settings = AppSettingsService.Current;
             RefreshRendererDisplayConfiguration();
-            if (App.MainWindow is MainWindow mainWindow)
+            if (OwnerWindow is { } mainWindow)
             {
                 if (!_isImmersiveEventAttached)
                 {
@@ -560,7 +564,7 @@ public sealed partial class HomePage : Page
         CancelAndDispose(ref _fullResolutionUpgradeCts);
         _actualSizeCts?.Cancel();
         _viewerChromeHideTimer?.Stop();
-        if (App.MainWindow is MainWindow mainWindow && _isImmersiveEventAttached)
+        if (OwnerWindow is { } mainWindow && _isImmersiveEventAttached)
         {
             mainWindow.ImmersiveViewingChanged -= MainWindow_ImmersiveViewingChanged;
             _isImmersiveEventAttached = false;
@@ -601,8 +605,7 @@ public sealed partial class HomePage : Page
             return;
         }
 
-        var isImmersive = immersiveOverride
-            ?? (App.MainWindow is MainWindow mainWindow && mainWindow.IsImmersiveViewing);
+        var isImmersive = immersiveOverride ?? IsImmersiveViewer;
         var hasInspectorWidth = HomeRoot.ActualWidth >= InspectorMinimumWindowWidth;
         var showInspector = !_isCropModeEnabled && _settings.ShowInspectorPanel && !isImmersive && (hasInspectorWidth || _narrowInspectorRequested);
         var overlayChanged = _inspectorIsOverlay != !hasInspectorWidth;
@@ -696,7 +699,7 @@ public sealed partial class HomePage : Page
             return;
         }
 
-        var picker = new FileOpenPicker(GetMainWindowId())
+        var picker = new FileOpenPicker(GetViewerWindowId())
         {
             SuggestedStartLocation = PickerLocationId.PicturesLibrary,
             ViewMode = PickerViewMode.Thumbnail,
@@ -707,18 +710,23 @@ public sealed partial class HomePage : Page
             picker.FileTypeFilter.Add(fileType);
         }
 
-        var file = await picker.PickSingleFileAsync();
-        if (file is null)
+        var files = await picker.PickMultipleFilesAsync();
+        if (files is null || files.Count == 0 || _isShutDown)
         {
             return;
         }
 
-        _ = await LoadImagePathAsync(file.Path, invalidateRendererCache: true);
+        foreach (var file in files.Skip(1))
+        {
+            App.CurrentApp.OpenViewerWindow(file.Path);
+        }
+
+        _ = await LoadImagePathAsync(files[0].Path, invalidateRendererCache: true);
     }
 
-    private static WindowId GetMainWindowId()
+    private WindowId GetViewerWindowId()
     {
-        return App.MainWindow?.AppWindow.Id
+        return OwnerWindow?.AppWindow.Id
             ?? throw new InvalidOperationException(Localization.GetString("ErrorMainWindowNotInit"));
     }
 
@@ -786,27 +794,26 @@ public sealed partial class HomePage : Page
         ViewModel.UpdateRenderStatus($"{_renderer.LastRenderStatus}; {Localization.GetString("StatusDragDropLoadedCountFormat", paths.Count)}");
     }
 
-    public async Task OpenImagePathsAsync(IReadOnlyList<string> paths)
+    internal async Task OpenActivatedImagesAsync(IReadOnlyList<string> paths)
     {
         var supportedPaths = paths
-            .Where(path => !string.IsNullOrWhiteSpace(path) && IsSupportedImagePath(path))
+            .Where(IsSupportedImagePath)
             .Distinct(StringComparer.OrdinalIgnoreCase)
-            .ToList();
-
-        if (supportedPaths.Count == 0)
+            .ToArray();
+        if (supportedPaths.Length == 0)
         {
             ViewModel.UpdateRenderStatus(Localization.GetString("StatusSystemAssociationNotHandled"));
             return;
         }
 
-        await LoadDroppedImagePathsAsync(supportedPaths);
-        if (supportedPaths.Count == 1)
+        var explicitPaths = paths.Count > 1 ? supportedPaths : null;
+        if (await LoadImagePathAsync(supportedPaths[0], invalidateRendererCache: true,
+                explicitNavigationPaths: explicitPaths) == ImageLoadOutcome.Opened)
         {
-            ViewModel.UpdateRenderStatus($"{_renderer.LastRenderStatus}; {Localization.GetString("StatusSystemAssociationOpened")}");
-        }
-        else
-        {
-            ViewModel.UpdateRenderStatus($"{_renderer.LastRenderStatus}; {Localization.GetString("StatusSystemAssociationOpenedCountFormat", supportedPaths.Count)}");
+            var status = supportedPaths.Length == 1
+                ? Localization.GetString("StatusSystemAssociationOpened")
+                : Localization.GetString("StatusSystemAssociationOpenedCountFormat", supportedPaths.Length);
+            ViewModel.UpdateRenderStatus($"{_renderer.LastRenderStatus}; {status}");
         }
     }
 
@@ -827,8 +834,19 @@ public sealed partial class HomePage : Page
         }
     }
 
-    private static async Task<PreparedSdrFrame> PrepareSdrFallbackImageAsync(string path, int decodePixelWidth, CancellationToken cancellationToken)
+    private static async Task<PreparedSdrFrame> PrepareSdrFallbackImageAsync(
+        HdrImageDocument document, int decodePixelWidth, CancellationToken cancellationToken)
     {
+        var path = document.Path;
+        if (HeifAvifProbe.IsAvif(path, document.HeifAvifProbe))
+        {
+            var decoded = await BitmapDecodeService.DecodeDocumentAsync(document, cancellationToken: cancellationToken);
+            var scaled = await Task.Run(
+                () => BitmapPreviewResampler.Downscale(decoded, decodePixelWidth, cancellationToken), cancellationToken);
+            var preview = await PhotoThumbnailService.CreateSdrPreviewBitmapAsync(scaled, cancellationToken);
+            return new PreparedSdrFrame(preview, checked((uint)decoded.PixelWidth), checked((uint)decoded.PixelHeight));
+        }
+
         var file = await StorageFile.GetFileFromPathAsync(path);
         using var stream = await file.OpenReadAsync();
         cancellationToken.ThrowIfCancellationRequested();
@@ -858,9 +876,9 @@ public sealed partial class HomePage : Page
         UpdateImageSurfaceLayout();
     }
 
-    private async Task ShowSdrFallbackImageAsync(string path, CancellationToken cancellationToken)
+    private async Task ShowSdrFallbackImageAsync(HdrImageDocument document, CancellationToken cancellationToken)
     {
-        var bitmap = await PrepareSdrFallbackImageAsync(path, CalculateViewerPreloadMaxPixelSize(), cancellationToken);
+        var bitmap = await PrepareSdrFallbackImageAsync(document, CalculateViewerPreloadMaxPixelSize(), cancellationToken);
         cancellationToken.ThrowIfCancellationRequested();
         CommitSdrFallbackImage(bitmap);
     }
@@ -1079,7 +1097,7 @@ public sealed partial class HomePage : Page
                     && document.HeifAvifProbe?.HasHdrTransfer != true
                     && document.Format.Kind != HdrImageKind.SingleLayerHdr)
                 {
-                    await ShowSdrFallbackImageAsync(path, cancellationToken);
+                    await ShowSdrFallbackImageAsync(document, cancellationToken);
                     cancellationToken.ThrowIfCancellationRequested();
                 }
             }
@@ -1094,7 +1112,7 @@ public sealed partial class HomePage : Page
             ScheduleAnalysisAutoRefresh();
             openTimer.Stop();
             renderStatus = $"{renderStatus}; open timing probe {probeTimer.ElapsedMilliseconds}ms, resize {resizeTimer.ElapsedMilliseconds}ms, render {renderTimer.ElapsedMilliseconds}ms, total {openTimer.ElapsedMilliseconds}ms";
-            ViewerSessionState.SaveImage(document.Path, _folderImagePaths, _currentNavigationIsExplicit);
+            _viewerSession.SaveImage(document.Path, _folderImagePaths, _currentNavigationIsExplicit);
             if (_currentNavigationIsExplicit)
             {
                 QueueAdjacentPreloads();
@@ -1685,6 +1703,10 @@ public sealed partial class HomePage : Page
 
             switch (e.Key)
             {
+                case VirtualKey.N when isControlDown && !isShiftDown && !isAltDown && !isTextInputFocused:
+                    e.Handled = true;
+                    App.CurrentApp.OpenViewerWindow();
+                    break;
                 case VirtualKey.O when isControlDown && !isShiftDown && !isAltDown && !isTextInputFocused:
                     e.Handled = true;
                     await OpenImageFromPickerAsync();
@@ -1948,7 +1970,7 @@ public sealed partial class HomePage : Page
                 && (FallbackImage.Source is not BitmapSource bitmap
                     || bitmap.PixelWidth < _fallbackPixelWidth || bitmap.PixelHeight < _fallbackPixelHeight))
             {
-                var original = await PrepareSdrFallbackImageAsync(document.Path, 0, cancellationToken);
+                var original = await PrepareSdrFallbackImageAsync(document, 0, cancellationToken);
                 cancellationToken.ThrowIfCancellationRequested();
                 if (!ReferenceEquals(document, _currentDocument)) return;
                 CommitSdrFallbackImage(original);
@@ -2102,7 +2124,7 @@ public sealed partial class HomePage : Page
 
     private void FullScreen_Click(object sender, RoutedEventArgs e)
     {
-        if (App.MainWindow is MainWindow mainWindow)
+        if (OwnerWindow is { } mainWindow)
         {
             var isImmersive = mainWindow.ToggleImmersiveViewing();
             ApplyImmersiveViewingState(isImmersive);
@@ -2729,7 +2751,7 @@ public sealed partial class HomePage : Page
 
     private void InitializeDisplayInformation()
     {
-        if (App.MainWindow is null)
+        if (OwnerWindow is not { } window)
         {
             return;
         }
@@ -2738,9 +2760,7 @@ public sealed partial class HomePage : Page
         {
             if (_displayInformation is null)
             {
-                var hwnd = WindowNative.GetWindowHandle(App.MainWindow);
-                var windowId = Win32Interop.GetWindowIdFromWindow(hwnd);
-                _displayInformation = DisplayInformation.CreateForWindowId(windowId);
+                _displayInformation = DisplayInformation.CreateForWindowId(window.AppWindow.Id);
             }
 
             if (!_isDisplayInformationEventAttached)
@@ -2891,7 +2911,7 @@ public sealed partial class HomePage : Page
     private HdrDisplayConfiguration CreateDisplayConfiguration()
     {
         var advancedColor = TryGetAdvancedColorConfiguration();
-        var monitor = App.MainWindow is { } window
+        var monitor = OwnerWindow is { } window
             ? MonitorFromWindow(WindowNative.GetWindowHandle(window), MonitorDefaultToNearest)
             : IntPtr.Zero;
 

@@ -201,6 +201,12 @@ public static class HeifAvifProbe
             || string.Equals(extension, ".heic", StringComparison.OrdinalIgnoreCase);
     }
 
+    internal static bool IsAvif(string path, HeifAvifProbeResult? probe = null) =>
+        string.Equals(Path.GetExtension(path), ".avif", StringComparison.OrdinalIgnoreCase)
+        || probe?.PrimaryItemType == "av01"
+        || probe?.MajorBrand is "avif" or "avis"
+        || probe?.CompatibleBrands.Any(brand => brand is "avif" or "avis") == true;
+
     private static async Task<bool> TryReadExactlyAsync(Stream stream, Memory<byte> buffer, CancellationToken cancellationToken)
     {
         var offset = 0;

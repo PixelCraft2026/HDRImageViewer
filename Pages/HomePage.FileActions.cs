@@ -125,7 +125,7 @@ public sealed partial class HomePage
             return;
         }
 
-        var picker = new FileSavePicker(GetMainWindowId())
+        var picker = new FileSavePicker(GetViewerWindowId())
         {
             SuggestedStartLocation = PickerLocationId.PicturesLibrary,
             SuggestedFileName = Path.GetFileNameWithoutExtension(document.FileName),
@@ -711,7 +711,7 @@ public sealed partial class HomePage
         _currentNavigationIsExplicit = false;
         FilmstripItems.ReplaceAll([]);
         ImagePreloadCache.KeepOnly(new HashSet<string>(StringComparer.OrdinalIgnoreCase));
-        ViewerSessionState.Clear();
+        _viewerSession.Clear();
 
         EndSwapChainZoomPreview();
         RenderedImageClip.Rect = default;

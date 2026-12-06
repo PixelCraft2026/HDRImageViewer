@@ -1284,6 +1284,9 @@ Dark filtered {3} · No valid coordinates {4}</value>
   <data name="GamutClassificationHelp.Text" xml:space="preserve">
     <value>Crosses mark non-physical chromaticities outside the spectral locus. HDR reconstruction can produce these values; they do not represent physically visible colors. Percentages use samples with valid xy coordinates after filtering, including off-plot samples; boundary tolerance is half a bin. Dark filtering only affects gamut statistics, not the image, luminance histograms or sampled values.</value>
   </data>
+  <data name="ViewerCommandNewWindow" xml:space="preserve">
+    <value>New window</value>
+  </data>
   <data name="ViewerCommandOpen" xml:space="preserve">
     <value>Open</value>
   </data>

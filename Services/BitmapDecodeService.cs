@@ -342,6 +342,11 @@ public static class BitmapDecodeService
                 }
             }
 
+            if (heifAvifProbe is null && containerKind == FileContainerKind.HeifFamily)
+            {
+                heifAvifProbe = await HeifAvifProbe.ProbeAsync(path, cancellationToken);
+            }
+
             if (heifAvifProbe?.HasHdrTransfer == true)
             {
                 if (!allowHdrDownscale)
@@ -371,7 +376,7 @@ public static class BitmapDecodeService
 
                 try
                 {
-                    var bitmap = await DecodeHeifAvifHdrWithNativeToolAsync(path, heifAvifProbe, maxPixelSize, cancellationToken, preserveAlpha);
+                    var bitmap = await DecodeHeifAvifWithNativeToolAsync(path, heifAvifProbe, maxPixelSize, cancellationToken, preserveAlpha);
                     if (libheifFallbackReason is not null)
                     {
                         bitmap = bitmap with { DecoderName = $"{bitmap.DecoderName} [fallback because {libheifFallbackReason}]" };
@@ -450,23 +455,38 @@ public static class BitmapDecodeService
                     winRtFallbackFailure ?? wicHalfFallbackFailure);
             }
 
-            if (heifAvifProbe is { IsHeifFamily: true } sdrHeifProbe)
+            if (heifAvifProbe?.IsHeifFamily == true || HeifAvifProbe.IsAvif(path))
             {
-                var heifWideGamut = GetHeifColorGamut(sdrHeifProbe);
-                if (heifWideGamut is GainMapColorGamut.DisplayP3 or GainMapColorGamut.Bt2100)
+                var gamut = heifAvifProbe is null ? GainMapColorGamut.Unknown : GetHeifColorGamut(heifAvifProbe);
+                var wideGamut = gamut is GainMapColorGamut.DisplayP3 or GainMapColorGamut.Bt2100;
+                try
                 {
                     return await DecodeFileWithWinRTAsync(
                         path,
-                        colorManageToSrgb: false,
+                        colorManageToSrgb: !wideGamut,
                         respectExifOrientation: true,
-                        BitmapPixelFormat.Rgba16,
+                        wideGamut ? BitmapPixelFormat.Rgba16 : BitmapPixelFormat.Rgba8,
                         DecodedBitmapTransfer.Sdr,
-                        usesBt2020Primaries: heifWideGamut == GainMapColorGamut.Bt2100,
-                        $"Windows Imaging {DescribeHeifAvifCodec(path)} wide-gamut{DescribeColorGamutSuffix(heifWideGamut)}",
+                        usesBt2020Primaries: gamut == GainMapColorGamut.Bt2100,
+                        $"Windows Imaging {DescribeHeifAvifCodec(path)}{DescribeColorGamutSuffix(gamut)}",
                         maxPixelSize,
                         cancellationToken,
-                        heifWideGamut,
+                        wideGamut ? gamut : GainMapColorGamut.Unknown,
                         preserveAlpha);
+                }
+                catch (Exception windowsFailure) when (windowsFailure is not OperationCanceledException
+                    && HeifAvifProbe.IsAvif(path, heifAvifProbe))
+                {
+                    try
+                    {
+                        return await DecodeHeifAvifWithNativeToolAsync(path, heifAvifProbe, maxPixelSize, cancellationToken, preserveAlpha);
+                    }
+                    catch (Exception nativeFailure) when (nativeFailure is not OperationCanceledException)
+                    {
+                        throw new InvalidOperationException(
+                            $"AVIF decode failed (Windows Imaging: {windowsFailure.Message}; libavif: {nativeFailure.Message}).",
+                            new AggregateException(windowsFailure, nativeFailure));
+                    }
                 }
             }
 
@@ -503,7 +523,8 @@ public static class BitmapDecodeService
                 cancellationToken,
                 preserveAlpha: preserveAlpha);
         }
-        catch (Exception ex) when (containerKind == FileContainerKind.HeifFamily && ex is not OperationCanceledException)
+        catch (Exception ex) when (containerKind == FileContainerKind.HeifFamily
+            && !HeifAvifProbe.IsAvif(path, heifAvifProbe) && ex is not OperationCanceledException)
         {
             throw new InvalidOperationException(
                 $"Windows Imaging {DescribeHeifAvifCodec(path)} decode failed ({ex.GetType().Name}: {ex.Message}). Install or repair the Windows HEIF/AVIF codec package to preview this file.",
@@ -710,15 +731,23 @@ public static class BitmapDecodeService
         }
     }
 
-    private static async Task<DecodedBitmap> DecodeHeifAvifHdrWithNativeToolAsync(
+    private static async Task<DecodedBitmap> DecodeHeifAvifWithNativeToolAsync(
         string path,
-        HeifAvifProbeResult probe,
+        HeifAvifProbeResult? probe,
         int? maxPixelSize,
         CancellationToken cancellationToken,
         bool preserveAlpha = false)
     {
-        var extension = Path.GetExtension(path);
-        var isAvif = string.Equals(extension, ".avif", StringComparison.OrdinalIgnoreCase);
+        cancellationToken.ThrowIfCancellationRequested();
+        var isAvif = HeifAvifProbe.IsAvif(path, probe);
+        var isHdr = probe?.HasHdrTransfer == true;
+        var gamut = probe is null ? GainMapColorGamut.Unknown : GetHeifColorGamut(probe);
+        var useHighBitDepth = isHdr || probe?.MaxBitDepth > 8
+            || gamut is GainMapColorGamut.DisplayP3 or GainMapColorGamut.Bt2100;
+        var hasIccProfile = probe?.ColorProfile is "prof" or "rICC";
+        var usesRec709Transfer = !hasIccProfile && probe?.TransferCharacteristics is 1 or 6;
+        var colorManageToSrgb = !isHdr && (hasIccProfile
+            || (!usesRec709Transfer && gamut is GainMapColorGamut.Unknown or GainMapColorGamut.Bt709));
         var tool = isAvif
             ? NativeToolLocator.FindTool("avifdec.exe")
             : NativeToolLocator.FindTool("heif-dec.exe");
@@ -736,7 +765,7 @@ public static class BitmapDecodeService
             if (isAvif)
             {
                 process.StartInfo.ArgumentList.Add("-d");
-                process.StartInfo.ArgumentList.Add("16");
+                process.StartInfo.ArgumentList.Add(useHighBitDepth ? "16" : "8");
             }
             else
             {
@@ -748,19 +777,24 @@ public static class BitmapDecodeService
             var spawnTimer = Stopwatch.StartNew();
             await NativeProcessRunner.RunAsync(process, isAvif ? "libavif avifdec" : "libheif heif-dec", cancellationToken);
             var spawnMs = spawnTimer.ElapsedMilliseconds;
-            var transfer = probe.TransferCharacteristics == 16 ? DecodedBitmapTransfer.Pq : DecodedBitmapTransfer.Hlg;
+            var transfer = isHdr
+                ? probe!.TransferCharacteristics == 16 ? DecodedBitmapTransfer.Pq : DecodedBitmapTransfer.Hlg
+                : usesRec709Transfer ? DecodedBitmapTransfer.Bt709 : DecodedBitmapTransfer.Sdr;
+            var colorDescription = isHdr
+                ? $"; {DescribeHdrTransfer(probe!)} {DescribeContainerPrimaries(probe!)}"
+                : colorManageToSrgb ? string.Empty : DescribeColorGamutSuffix(gamut);
             var winrtTimer = Stopwatch.StartNew();
             var bitmap = await DecodeFileWithWinRTAsync(
                 pngPath,
-                colorManageToSrgb: false,
+                colorManageToSrgb,
                 respectExifOrientation: true,
-                BitmapPixelFormat.Rgba16,
+                useHighBitDepth ? BitmapPixelFormat.Rgba16 : BitmapPixelFormat.Rgba8,
                 transfer,
-                probe.HasBt2020,
-                $"{(isAvif ? "libavif avifdec" : "libheif heif-dec")} [spawn+decode {spawnMs}ms]; {DescribeHdrTransfer(probe)} {DescribeContainerPrimaries(probe)}",
+                usesBt2020Primaries: !colorManageToSrgb && gamut == GainMapColorGamut.Bt2100,
+                $"{(isAvif ? "libavif avifdec" : "libheif heif-dec")} [spawn+decode {spawnMs}ms]{colorDescription}",
                 maxPixelSize,
                 cancellationToken,
-                GetHeifColorGamut(probe),
+                colorManageToSrgb ? GainMapColorGamut.Bt709 : gamut,
                 preserveAlpha);
             var winrtMs = winrtTimer.ElapsedMilliseconds;
             return bitmap with { DecoderName = $"{bitmap.DecoderName} [winrt png {winrtMs}ms]" };

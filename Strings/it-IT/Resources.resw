@@ -1284,6 +1284,9 @@ Scuri filtrati {3} · Senza coordinate valide {4}</value>
   <data name="GamutClassificationHelp.Text" xml:space="preserve">
     <value>Le croci indicano cromaticità non fisiche fuori dal luogo spettrale, possibili nella ricostruzione HDR. La percentuale usa le coordinate xy valide dopo il filtro, anche fuori dal grafico. La tolleranza del bordo è mezza cella. Il filtro scuro modifica solo le statistiche del gamut, non l’immagine, gli istogrammi di luminanza o i valori campionati.</value>
   </data>
+  <data name="ViewerCommandNewWindow" xml:space="preserve">
+    <value>Nuova finestra</value>
+  </data>
   <data name="ViewerCommandOpen" xml:space="preserve">
     <value>Apri</value>
   </data>

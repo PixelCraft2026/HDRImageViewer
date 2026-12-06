@@ -1,4 +1,4 @@
-﻿using HdrImageViewer.Rendering;
+using HdrImageViewer.Rendering;
 using HdrImageViewer.Models;
 using HdrImageViewer.Presentation;
 using HdrImageViewer.Services;
@@ -172,7 +172,7 @@ public sealed partial class HomePage
             return;
         }
 
-        var picker = new FileSavePicker(GetMainWindowId())
+        var picker = new FileSavePicker(GetViewerWindowId())
         {
             SuggestedStartLocation = PickerLocationId.PicturesLibrary,
             SuggestedFileName = CreateCropSuggestedFileName(_currentDocument, CropExportMode.SdrPreview),
@@ -276,7 +276,7 @@ public sealed partial class HomePage
             return;
         }
 
-        var picker = new FileSavePicker(GetMainWindowId())
+        var picker = new FileSavePicker(GetViewerWindowId())
         {
             SuggestedStartLocation = PickerLocationId.PicturesLibrary,
             SuggestedFileName = CreateCropSuggestedFileName(_currentDocument, CropExportMode.GainMapPreserve),
@@ -348,7 +348,7 @@ public sealed partial class HomePage
             return;
         }
 
-        var picker = new FileSavePicker(GetMainWindowId())
+        var picker = new FileSavePicker(GetViewerWindowId())
         {
             SuggestedStartLocation = PickerLocationId.PicturesLibrary,
             SuggestedFileName = CreateCropSuggestedFileName(_currentDocument, CropExportMode.UltraHdrConvert),
@@ -414,7 +414,7 @@ public sealed partial class HomePage
             return;
         }
 
-        var picker = new FileSavePicker(GetMainWindowId())
+        var picker = new FileSavePicker(GetViewerWindowId())
         {
             SuggestedStartLocation = PickerLocationId.PicturesLibrary,
             SuggestedFileName = _isCropModeEnabled
@@ -708,7 +708,7 @@ public sealed partial class HomePage
             return;
         }
 
-        var picker = new FileSavePicker(GetMainWindowId())
+        var picker = new FileSavePicker(GetViewerWindowId())
         {
             SuggestedStartLocation = PickerLocationId.PicturesLibrary,
             SuggestedFileName = CreateSaveAsSuggestedFileName(document, GetSaveAsSuffix(mode)),

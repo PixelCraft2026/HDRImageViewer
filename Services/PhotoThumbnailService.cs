@@ -122,7 +122,7 @@ public static class PhotoThumbnailService
                 return await CreateToneMappedThumbnailAsync(bitmap, cancellationToken);
             }
 
-            return await CreateSdrThumbnailAsync(bitmap, cancellationToken);
+            return await CreateSdrPreviewBitmapAsync(bitmap, cancellationToken);
         }
 
         return null;
@@ -253,7 +253,7 @@ public static class PhotoThumbnailService
         return source;
     }
 
-    private static async Task<ImageSource?> CreateSdrThumbnailAsync(
+    internal static async Task<WriteableBitmap> CreateSdrPreviewBitmapAsync(
         DecodedBitmap bitmap,
         CancellationToken cancellationToken)
     {

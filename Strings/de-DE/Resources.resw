@@ -1284,6 +1284,9 @@ Dunkel gefiltert {3} · Ohne gültige Koordinaten {4}</value>
   <data name="GamutClassificationHelp.Text" xml:space="preserve">
     <value>Kreuze markieren nichtphysikalische Farborte außerhalb des Spektralfarbenzugs. Solche Werte können bei der HDR-Rekonstruktion entstehen. Der Anteil bezieht sich auf gültige xy-Werte nach der Filterung, auch außerhalb des Diagramms. Die Randtoleranz beträgt eine halbe Rasterzelle. Der Dunkelfilter ändert nur die Farbraumstatistik, nicht das Bild, die Leuchtdichtehistogramme oder Messwerte.</value>
   </data>
+  <data name="ViewerCommandNewWindow" xml:space="preserve">
+    <value>Neues Fenster</value>
+  </data>
   <data name="ViewerCommandOpen" xml:space="preserve">
     <value>Öffnen</value>
   </data>

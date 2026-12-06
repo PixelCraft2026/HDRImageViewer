@@ -1284,6 +1284,9 @@
   <data name="GamutClassificationHelp.Text" xml:space="preserve">
     <value>십자 표시는 스펙트럼 궤적 밖의 비물리적 색도입니다. HDR 복원에서 이런 값이 생길 수 있지만 실제 색은 아닙니다. 비율의 분모는 필터 적용 후 유효한 xy 좌표를 가진 픽셀이며 그래프 밖도 포함합니다. 경계 허용 오차는 반 셀입니다. 암부 필터는 색역 통계에만 적용되며 이미지, 휘도 히스토그램 및 샘플 값은 바뀌지 않습니다.</value>
   </data>
+  <data name="ViewerCommandNewWindow" xml:space="preserve">
+    <value>새 창</value>
+  </data>
   <data name="ViewerCommandOpen" xml:space="preserve">
     <value>열기</value>
   </data>

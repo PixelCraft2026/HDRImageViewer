@@ -4,8 +4,9 @@
   xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
   xmlns:mp="http://schemas.microsoft.com/appx/2014/phone/manifest"
   xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
+  xmlns:uap3="http://schemas.microsoft.com/appx/manifest/uap/windows10/3"
   xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
-  IgnorableNamespaces="uap rescap">
+  IgnorableNamespaces="uap uap3 rescap">
 
   <Identity
     Name="LinYuSen.HDRImageViewer"
@@ -55,7 +56,7 @@
       </uap:VisualElements>
       <Extensions>
         <uap:Extension Category="windows.fileTypeAssociation">
-          <uap:FileTypeAssociation Name="hdrimageviewer.images">
+          <uap3:FileTypeAssociation Name="hdrimageviewer.images" MultiSelectModel="Player">
             <uap:DisplayName>ms-resource:AppxManifestFileTypeHdrImage</uap:DisplayName>
             <uap:SupportedFileTypes>
               <uap:FileType>.jpg</uap:FileType>
@@ -75,7 +76,7 @@
               <uap:FileType>.tif</uap:FileType>
               <uap:FileType>.tiff</uap:FileType>
             </uap:SupportedFileTypes>
-          </uap:FileTypeAssociation>
+          </uap3:FileTypeAssociation>
         </uap:Extension>
       </Extensions>
     </Application>

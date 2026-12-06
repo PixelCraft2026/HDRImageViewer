@@ -526,7 +526,8 @@ public sealed partial class HomePage
 
     private void DrawHistogram()
     {
-        if (LuminanceHistogram is null || HistogramEmptyText is null)
+        if (LuminanceHistogram is null || HistogramEmptyText is null
+            || HistogramSdrRangeLabel is null || HistogramHdrRangeLabel is null)
         {
             return;
         }
@@ -539,48 +540,14 @@ public sealed partial class HomePage
             return;
         }
 
-        var snapshot = _renderer.AnalysisSnapshot;
+        var snapshot = GetCurrentAnalysisSnapshot();
+        var includesHdrRange = snapshot?.IncludesHdrRange == true;
         HistogramEmptyText.Visibility = snapshot is { Count: > 0 } ? Visibility.Collapsed : Visibility.Visible;
-        var gridBrush = (Brush)Application.Current.Resources["DividerStrokeColorDefaultBrush"];
+        Grid.SetColumnSpan(HistogramSdrRangeLabel, includesHdrRange ? 1 : 2);
+        HistogramHdrRangeLabel.Visibility = includesHdrRange ? Visibility.Visible : Visibility.Collapsed;
         var labelBrush = (Brush)Application.Current.Resources["TextFillColorSecondaryBrush"];
         var baseline = height - 1;
-        // Shared SDR/HDR boundary, with one-stop grid lines in the HDR half.
-        var hdrShade = new Rectangle
-        {
-            Width = width / 2,
-            Height = height,
-            Fill = (Brush)Application.Current.Resources["SubtleFillColorSecondaryBrush"]
-        };
-        Canvas.SetLeft(hdrShade, width / 2);
-        LuminanceHistogram.Children.Add(hdrShade);
-        for (var stop = 1; stop < 6; stop++)
-        {
-            var x = width * (0.5 + stop / 12.0);
-            LuminanceHistogram.Children.Add(new Line
-            {
-                X1 = x,
-                X2 = x,
-                Y1 = 4,
-                Y2 = baseline,
-                Stroke = gridBrush,
-                StrokeThickness = 1,
-                StrokeDashArray = new DoubleCollection { 4, 4 }
-            });
-            if (stop % 2 != 0)
-            {
-                continue;
-            }
-
-            var label = new TextBlock
-            {
-                Text = $"+{stop}",
-                Foreground = labelBrush,
-                Style = (Style)Application.Current.Resources["CaptionTextBlockStyle"]
-            };
-            Canvas.SetLeft(label, x + 3);
-            Canvas.SetTop(label, 0);
-            LuminanceHistogram.Children.Add(label);
-        }
+        if (includesHdrRange) DrawHistogramHdrGrid(width, height, baseline, labelBrush);
 
         if (snapshot is { Count: > 0 })
         {
@@ -625,15 +592,19 @@ public sealed partial class HomePage
             }
         }
 
-        LuminanceHistogram.Children.Add(new Line
+        if (includesHdrRange)
         {
-            X1 = width / 2,
-            X2 = width / 2,
-            Y1 = 0,
-            Y2 = height,
-            Stroke = labelBrush,
-            StrokeThickness = 1
-        });
+            LuminanceHistogram.Children.Add(new Line
+            {
+                X1 = width / 2,
+                X2 = width / 2,
+                Y1 = 0,
+                Y2 = height,
+                Stroke = labelBrush,
+                StrokeThickness = 1
+            });
+        }
+
         LuminanceHistogram.Children.Add(new Line
         {
             X1 = 0,
@@ -643,6 +614,47 @@ public sealed partial class HomePage
             Stroke = labelBrush,
             StrokeThickness = 1
         });
+    }
+
+    private void DrawHistogramHdrGrid(double width, double height, double baseline, Brush labelBrush)
+    {
+        var gridBrush = (Brush)Application.Current.Resources["DividerStrokeColorDefaultBrush"];
+        var hdrShade = new Rectangle
+        {
+            Width = width / 2,
+            Height = height,
+            Fill = (Brush)Application.Current.Resources["SubtleFillColorSecondaryBrush"]
+        };
+        Canvas.SetLeft(hdrShade, width / 2);
+        LuminanceHistogram.Children.Add(hdrShade);
+        for (var stop = 1; stop < 6; stop++)
+        {
+            var x = width * (0.5 + stop / 12.0);
+            LuminanceHistogram.Children.Add(new Line
+            {
+                X1 = x,
+                X2 = x,
+                Y1 = 4,
+                Y2 = baseline,
+                Stroke = gridBrush,
+                StrokeThickness = 1,
+                StrokeDashArray = new DoubleCollection { 4, 4 }
+            });
+            if (stop % 2 != 0)
+            {
+                continue;
+            }
+
+            var label = new TextBlock
+            {
+                Text = $"+{stop}",
+                Foreground = labelBrush,
+                Style = (Style)Application.Current.Resources["CaptionTextBlockStyle"]
+            };
+            Canvas.SetLeft(label, x + 3);
+            Canvas.SetTop(label, 0);
+            LuminanceHistogram.Children.Add(label);
+        }
     }
 
     private void UpdatePixelSample(PointerRoutedEventArgs e)

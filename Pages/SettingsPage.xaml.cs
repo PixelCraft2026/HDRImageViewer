@@ -131,9 +131,9 @@ public sealed partial class SettingsPage : Page
 
     private void RestartNowButton_Click(object sender, RoutedEventArgs e)
     {
-        var currentFilePath = (App.MainWindow as MainWindow)?.CurrentOpenFilePath;
-        var hasCurrentFile = !string.IsNullOrWhiteSpace(currentFilePath) && File.Exists(currentFilePath);
-        var restartArguments = hasCurrentFile ? $"\"{currentFilePath}\"" : string.Empty;
+        var app = App.CurrentApp;
+        var openImagePaths = app.GetOpenImagePaths();
+        var restartArguments = string.Join(' ', openImagePaths.Select(path => $"\"{path}\""));
 
         try
         {
@@ -153,19 +153,18 @@ public sealed partial class SettingsPage : Page
             var processPath = Environment.ProcessPath;
             if (!string.IsNullOrWhiteSpace(processPath) && File.Exists(processPath))
             {
-                App.UnregisterSingleInstance();
                 var startInfo = new System.Diagnostics.ProcessStartInfo(processPath)
                 {
                     UseShellExecute = false,
                     WorkingDirectory = AppContext.BaseDirectory,
                 };
-                if (hasCurrentFile)
+                foreach (var path in openImagePaths)
                 {
-                    startInfo.ArgumentList.Add(currentFilePath!);
+                    startInfo.ArgumentList.Add(path);
                 }
 
                 _ = System.Diagnostics.Process.Start(startInfo);
-                App.MainWindow?.Close();
+                app.CloseViewerWindows();
             }
         }
         catch (Exception ex)

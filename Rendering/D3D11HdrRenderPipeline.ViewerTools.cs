@@ -343,6 +343,7 @@ public sealed partial class D3D11HdrRenderPipeline
         CapturedAnalysisFrame? frame = null;
         CapturedAnalysisFrame? sdrFrame = null;
         CapturedAnalysisFrame? alternateFrame = null;
+        bool includeHdrRange;
         try
         {
             await _renderOperationGate.WaitAsync(cancellationToken);
@@ -374,6 +375,9 @@ public sealed partial class D3D11HdrRenderPipeline
                     var captureComparison = includeGainMapComparison && _document.HasRenderableGainMap && _loadedGainMapMode;
                     CapturePreviewAnalysisFramesOffscreen(captureComparison, out frame, out sdrFrame, out alternateFrame);
                 }
+
+                includeHdrRange = (_document.HasRenderableGainMap && _loadedGainMapMode)
+                    || _primaryAnalysisSource?.IsHdrEncoded == true;
             }
             finally
             {
@@ -401,12 +405,13 @@ public sealed partial class D3D11HdrRenderPipeline
                             captured.SdrWhiteNits,
                             minimumChromaticityNits,
                             retainGrid,
-                            ct)
+                            ct,
+                            includeHdrRange)
                         {
                             GainMapComparison = gmComparison,
                             Scopes = retainGrid
                                 ? LuminanceSnapshot.AnalyzeScopes(captured.Width, captured.Height, captured.Strips,
-                                    captured.Layout, captured.SdrWhiteNits, ct)
+                                    captured.Layout, captured.SdrWhiteNits, ct, includeHdrRange)
                                 : null,
                         };
 

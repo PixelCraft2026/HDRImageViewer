@@ -7,6 +7,7 @@ internal static class ThumbnailDecodePolicy
     public static bool RequiresPixelDecode(HdrImageDocument document) =>
         document.Format.Kind == HdrImageKind.SingleLayerHdr
         || document.HeifAvifProbe?.HasHdrTransfer == true
+        || HeifAvifProbe.IsAvif(document.Path, document.HeifAvifProbe)
         || document.JxlProbe?.IsJxl == true
         || document.ExrProbe?.IsOpenExr == true
         || document.WicImageProbe?.UsesDisplayP3Primaries == true

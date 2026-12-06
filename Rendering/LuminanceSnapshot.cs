@@ -14,7 +14,7 @@ public sealed class LuminanceSnapshot
     private static readonly float[] HalfBitsToFloat = CreateHalfBitsToFloatTable();
     private static volatile CachedChannelLut? s_cachedChannelLut;
 
-    private sealed record CachedChannelLut(float Scale, byte[] Bins);
+    private sealed record CachedChannelLut(float Scale, bool IncludesHdrRange, byte[] Bins);
 
     private static float[] CreateHalfBitsToFloatTable()
     {
@@ -27,10 +27,11 @@ public sealed class LuminanceSnapshot
         return table;
     }
 
-    private static byte[] GetOrCreateChannelBinLut(float scaleToWhite)
+    private static byte[] GetOrCreateChannelBinLut(float scaleToWhite, bool includeHdrRange)
     {
         var cached = s_cachedChannelLut;
-        if (cached is not null && MathF.Abs(cached.Scale - scaleToWhite) <= 1e-6f)
+        if (cached is not null && cached.IncludesHdrRange == includeHdrRange
+            && MathF.Abs(cached.Scale - scaleToWhite) <= 1e-6f)
         {
             return cached.Bins;
         }
@@ -39,10 +40,10 @@ public sealed class LuminanceSnapshot
         for (var i = 0; i < bins.Length; i++)
         {
             var v = HalfBitsToFloat[i];
-            bins[i] = float.IsFinite(v) ? (byte)ChannelBinFast(v, scaleToWhite) : (byte)0;
+            bins[i] = float.IsFinite(v) ? (byte)ChannelBinFast(v, scaleToWhite, includeHdrRange) : (byte)0;
         }
 
-        var next = new CachedChannelLut(scaleToWhite, bins);
+        var next = new CachedChannelLut(scaleToWhite, includeHdrRange, bins);
         s_cachedChannelLut = next;
         return bins;
     }
@@ -61,6 +62,7 @@ public sealed class LuminanceSnapshot
     public int[] GreenHistogram { get; } = new int[ChannelBinCount];
     public int[] BlueHistogram { get; } = new int[ChannelBinCount];
     internal PreviewScopes? Scopes { get; init; }
+    internal bool IncludesHdrRange { get; }
     public float SdrWhiteNits { get; }
     public ChromaticityDistribution Chromaticity { get; }
     public int[] ChromaticityBins => Chromaticity.PhysicalBins;
@@ -124,7 +126,8 @@ public sealed class LuminanceSnapshot
         float sdrWhiteNits,
         float minimumChromaticityNits,
         bool retainSampleGrid,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        bool includeHdrRange = true)
         : this(
             ValidateStrips(width, height, strips),
             width,
@@ -135,7 +138,8 @@ public sealed class LuminanceSnapshot
             version,
             sdrWhiteNits,
             minimumChromaticityNits,
-            cancellationToken)
+            cancellationToken,
+            includeHdrRange)
     {
     }
 
@@ -176,7 +180,8 @@ public sealed class LuminanceSnapshot
         long version,
         float sdrWhiteNits,
         float minimumChromaticityNits,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        bool includeHdrRange = true)
     {
         cancellationToken.ThrowIfCancellationRequested();
         var requiredBytes = checked((long)width * height * 8);
@@ -185,6 +190,7 @@ public sealed class LuminanceSnapshot
         Height = height;
         _layout = layout;
         Version = version;
+        IncludesHdrRange = includeHdrRange;
         SdrWhiteNits = float.IsFinite(sdrWhiteNits) && sdrWhiteNits > 0 ? sdrWhiteNits : 80;
         Chromaticity = new ChromaticityDistribution(minimumChromaticityNits);
 
@@ -231,7 +237,7 @@ public sealed class LuminanceSnapshot
 
         var channelScaleToWhite = 80.0f / SdrWhiteNits;
         var minChromaticityNits = Chromaticity.MinimumNits;
-        var channelLut = GetOrCreateChannelBinLut(channelScaleToWhite);
+        var channelLut = GetOrCreateChannelBinLut(channelScaleToWhite, includeHdrRange);
         var locusLookup = ChromaticityDiagram.GetLocusLookup();
         var (startX, endX) = ComputeVisibleRange(width, _layout.X, _layout.Z);
         if (startX > endX)
@@ -483,9 +489,10 @@ public sealed class LuminanceSnapshot
     }
 
     internal static PreviewScopes AnalyzeScopes(
-        int width, int height, IReadOnlyList<AnalysisStrip> strips, Vector4 layout, float sdrWhiteNits, CancellationToken cancellationToken)
+        int width, int height, IReadOnlyList<AnalysisStrip> strips, Vector4 layout, float sdrWhiteNits,
+        CancellationToken cancellationToken, bool includeHdrRange = true)
     {
-        var scopes = new PreviewScopes(sdrWhiteNits);
+        var scopes = new PreviewScopes(sdrWhiteNits, includeHdrRange);
         if (layout.X <= 0 || layout.Y <= 0)
         {
             return scopes;
@@ -676,14 +683,16 @@ public sealed class LuminanceSnapshot
 
     public static float ToNits(Vector3 rgb) => Math.Max(0, Vector3.Dot(rgb, new Vector3(0.2126f, 0.7152f, 0.0722f)) * 80);
 
-    // Left half: sRGB-encoded values up to SDR white. Right half: six stops above white.
-    // Negative wide-gamut components fold into the first bin; values above +6 EV into the last.
-    public static double ChannelPosition(float nits, float sdrWhiteNits)
+    // SDR fills the axis by itself. On the HDR scale, the upper half covers six stops above SDR white.
+    public static double ChannelPosition(float nits, float sdrWhiteNits) => ChannelPosition(nits, sdrWhiteNits, includeHdrRange: true);
+
+    internal static double ChannelPosition(float nits, float sdrWhiteNits, bool includeHdrRange)
     {
         if (!float.IsFinite(nits) || !float.IsFinite(sdrWhiteNits) || sdrWhiteNits <= 0) return 0;
         var relative = Math.Max(0, (double)nits / sdrWhiteNits);
-        if (relative >= 1) return Math.Min(1, 0.5 + Math.Log2(relative) / 12);
-        return 0.5 * (relative <= 0.0031308 ? 12.92 * relative : 1.055 * Math.Pow(relative, 1 / 2.4) - 0.055);
+        if (relative >= 1) return includeHdrRange ? Math.Min(1, 0.5 + Math.Log2(relative) / 12) : 1;
+        return (includeHdrRange ? 0.5 : 1) * (relative <= 0.0031308
+            ? 12.92 * relative : 1.055 * Math.Pow(relative, 1 / 2.4) - 0.055);
     }
 
     public static int ChannelBin(float nits, float sdrWhiteNits) =>
@@ -696,7 +705,7 @@ public sealed class LuminanceSnapshot
     private static int HistogramBinFast(float nits) =>
         Math.Clamp((int)(MathF.Log2(1.0f + nits) * HistogramLogScale), 0, 63);
 
-    private static int ChannelBinFast(float channelScRgb, float scaleToWhite)
+    private static int ChannelBinFast(float channelScRgb, float scaleToWhite, bool includeHdrRange)
     {
         if (channelScRgb <= 0.0f)
         {
@@ -707,15 +716,12 @@ public sealed class LuminanceSnapshot
         float position;
         if (relative >= 1.0f)
         {
-            position = MathF.Min(1.0f, 0.5f + (MathF.Log2(relative) * (1.0f / 12.0f)));
-        }
-        else if (relative <= 0.0031308f)
-        {
-            position = 0.5f * 12.92f * relative;
+            position = includeHdrRange ? MathF.Min(1.0f, 0.5f + (MathF.Log2(relative) * (1.0f / 12.0f))) : 1.0f;
         }
         else
         {
-            position = 0.5f * ((1.055f * MathF.Pow(relative, 1.0f / 2.4f)) - 0.055f);
+            position = (includeHdrRange ? 0.5f : 1.0f) * (relative <= 0.0031308f
+                ? 12.92f * relative : (1.055f * MathF.Pow(relative, 1.0f / 2.4f)) - 0.055f);
         }
 
         return Math.Clamp((int)(position * ChannelBinCount), 0, ChannelBinCount - 1);

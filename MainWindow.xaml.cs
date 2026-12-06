@@ -25,29 +25,14 @@ public sealed partial class MainWindow : Window
     private const int MinimumWindowWidthDips = 420;
     private const int MinimumWindowHeightDips = 320;
     private const int WindowPositionDebounceMilliseconds = 100;
-    private const int SwRestore = 9;
-
     private readonly IReadOnlyList<string> _activationFilePaths;
     private Microsoft.UI.Dispatching.DispatcherQueueTimer? _windowPositionTimer;
-    private IReadOnlyList<string>? _pendingExternalFilePaths;
     private bool _isInitialNavigationComplete;
     private bool _isImmersiveViewing;
     private bool _isClosed;
 
     [DllImport("user32.dll")]
     private static extern uint GetDpiForWindow(IntPtr hWnd);
-
-    [DllImport("user32.dll")]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    private static extern bool SetForegroundWindow(IntPtr hWnd);
-
-    [DllImport("user32.dll")]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    private static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
-
-    [DllImport("user32.dll")]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    private static extern bool IsIconic(IntPtr hWnd);
 
     public event EventHandler<bool>? ImmersiveViewingChanged;
 
@@ -58,10 +43,11 @@ public sealed partial class MainWindow : Window
             ? ViewerPage.ViewModel.FilePath
             : null;
 
-    public MainWindow(IReadOnlyList<string>? activationFilePaths = null)
+    internal MainWindow(IReadOnlyList<string> activationFilePaths)
     {
-        _activationFilePaths = activationFilePaths ?? [];
+        _activationFilePaths = activationFilePaths;
         InitializeComponent();
+        ViewerPage.OwnerWindow = this;
         ViewerCommandsHost.Children.Add(ViewerPage.TakeCommandBar());
         var visibilityMotion = new VisibilityMotion(DispatcherQueue);
         visibilityMotion.Add(NavFrame, new Vector3(0, 24, 0));
@@ -105,7 +91,6 @@ public sealed partial class MainWindow : Window
         ViewerPage.ViewModel.PropertyChanged -= ViewerViewModel_PropertyChanged;
         AppWindow.Changed -= AppWindow_Changed;
         AppSettingsService.SettingsChanged -= AppSettingsService_SettingsChanged;
-        App.UnregisterSingleInstance();
         ViewerPage.Shutdown();
     }
 
@@ -182,11 +167,9 @@ public sealed partial class MainWindow : Window
         {
             UpdateCaptionTheme();
             ShowViewerPage();
-            var initialPaths = _pendingExternalFilePaths ?? _activationFilePaths;
-            _pendingExternalFilePaths = null;
-            if (initialPaths.Count > 0)
+            if (_activationFilePaths.Count > 0)
             {
-                await ViewerPage.OpenImagePathsAsync(initialPaths);
+                await ViewerPage.OpenActivatedImagesAsync(_activationFilePaths);
             }
         }
         catch (OperationCanceledException)
@@ -196,47 +179,6 @@ public sealed partial class MainWindow : Window
         {
             App.LogUnhandledUiException("MainWindow.WindowRoot_Loaded", ex);
         }
-    }
-
-    public async Task ActivateAndOpenFilesAsync(IReadOnlyList<string> filePaths)
-    {
-        if (_isClosed)
-        {
-            return;
-        }
-
-        try
-        {
-            var hwnd = Win32Interop.GetWindowFromWindowId(AppWindow.Id);
-            if (hwnd != IntPtr.Zero)
-            {
-                if (IsIconic(hwnd))
-                {
-                    _ = ShowWindow(hwnd, SwRestore);
-                }
-
-                _ = SetForegroundWindow(hwnd);
-            }
-        }
-        catch
-        {
-        }
-
-        Activate();
-        ShowViewerPage();
-
-        if (filePaths.Count == 0)
-        {
-            return;
-        }
-
-        if (!_isInitialNavigationComplete)
-        {
-            _pendingExternalFilePaths = filePaths;
-            return;
-        }
-
-        await ViewerPage.OpenImagePathsAsync(filePaths);
     }
 
     public void NavigateToSettings() => ShowContentPage(typeof(SettingsPage));

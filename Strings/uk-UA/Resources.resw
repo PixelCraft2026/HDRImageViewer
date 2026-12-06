@@ -1284,6 +1284,9 @@
   <data name="GamutClassificationHelp.Text" xml:space="preserve">
     <value>Хрестики позначають нефізичні колірності поза спектральним локусом, які можуть виникати під час відновлення HDR. Частка обчислюється серед дійсних xy після фільтрації, включно з точками за межами графіка. Допуск межі — половина комірки. Фільтр тіней змінює лише статистику охоплення, а не зображення, гістограми яскравості чи значення проб.</value>
   </data>
+  <data name="ViewerCommandNewWindow" xml:space="preserve">
+    <value>Нове вікно</value>
+  </data>
   <data name="ViewerCommandOpen" xml:space="preserve">
     <value>Відкрити</value>
   </data>

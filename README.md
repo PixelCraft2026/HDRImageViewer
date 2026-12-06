@@ -4,8 +4,11 @@ HDR Image Viewer 是一个面向 Windows 的 WinUI 3 图片查看器，重点支
 
 ## Fork 改动
 
-本分支由 PixelCraft2026 基于 [上游 HDR Image Viewer v1.0.49](https://github.com/linyusenzz/HDRImageViewer/releases/tag/v1.0.49) 修改，改动记录日期为 2026-12-01，沿用 GPLv3 或后续版本授权。
+本分支由 PixelCraft2026 基于 [上游 HDR Image Viewer v1.0.49](https://github.com/linyusenzz/HDRImageViewer/releases/tag/v1.0.49) 修改，沿用 GPLv3 或后续版本授权。
 
+- SDR AVIF 在系统解码失败时回退到 libavif，支持查看器内预览和胶片栏缩略图。
+- 支持独立查看窗口。资源管理器多选后按 Enter 会打开一个窗口，胶片栏和左右切换仅包含本次选中的图片。
+- SDR 照片的直方图、亮度波形和 RGB 分量波形使用完整的 SDR 范围。矢量示波器排在直方图后，默认展开。
 - 识别带 ISO 21496-1 增益图的 TIFF 并重建 HDR，修复部分 PNG 和 TIFF 打开时的解码问题。
 - 在系统自动模式下读取 Windows 的 SDR 白点，改善 HDR 亮度映射。
 - 在分析面板加入直方图、亮度波形、RGB 分量波形和彩色矢量示波器。矢量示波器含肤色参考线。
@@ -33,7 +36,7 @@ HDR Image Viewer 是一个面向 Windows 的 WinUI 3 图片查看器，重点支
 | TIFF / TIF | 已支持 | SDR、高位深、浮点 TIFF、以 SDR 为底图的 ISO 21496-1 增益图 | SDR 与 32-bit 浮点 HDR TIFF 已支持 | 通过 WIC 解码，并从 TIFF 子目录读取增益图。 |
 | JPEG XR / WDP / HDP | 已支持 | 优先 WIC FP16/scRGB；失败时回退到 WinRT RGBA16/RGBA8 预览 | 单层 FP16 scRGB JXR 导出已支持 | 依赖 Windows WIC / Windows Imaging 解码与编码能力。 |
 | HEIF / HEIC | 已支持 | 单层 PQ/HLG、广色域 SDR、Apple 辅助 gain map 和 ISO tmap 已支持 | 单层 HDR 使用 `heif-enc.exe`；ISO Gain Map 使用 `ultrahdr_app.exe` | 单层 HDR 与 aux/tmap 优先走进程内 LibHeifSharp；primary/base 走 Windows Imaging。 |
-| AVIF | 已支持 | 单层 PQ/HLG、广色域 SDR 和 ISO tmap gain map 已支持 | 单层 HDR 使用 `avifenc.exe`；ISO Gain Map 使用 `ultrahdr_app.exe` | 单层 HDR 与 ISO `tmap` gain map 均通过进程内 LibHeifSharp + ISO 元数据读取器直接解码。 |
+| AVIF | 已支持 | 单层 PQ/HLG、广色域 SDR 和 ISO tmap gain map 已支持 | 单层 HDR 使用 `avifenc.exe`；ISO Gain Map 使用 `ultrahdr_app.exe` | SDR 系统解码失败时使用 `avifdec.exe` 回退。单层 HDR 与 ISO `tmap` gain map 优先使用进程内 LibHeifSharp。 |
 | JPEG XL / JXL | 已支持 | 单层 SDR/PQ/HLG/线性及 `jhgm` gain map 已支持 | 单层 HDR 导出需要 `cjxl.exe` | 优先通过 `libjxl.dll` 进程内完成探测、主图解码和 `jhgm` 码流解码；缺失时回退至 `jxlinfo.exe` / `djxl.exe`。 |
 | OpenEXR / EXR | 已支持 | 已支持 scene-linear float/half 零拷贝解码到 RGBA16F | 单层 HDR 导出通过 native bridge | 使用 `HdrImageViewer.Native` + OpenEXR。 |
 | Radiance HDR / RGBE | 已支持 | 已支持 RGBE / XYZE 游程解码到线性 RGBA16F | 可导出为其他单层 HDR / Gain Map 格式 | 内置纯 C# RGBE/RLE 解码器，无需外部工具。 |
@@ -52,12 +55,20 @@ GitHub Releases 会提供 portable zip，适合高级用户、测试用户或需
 
 portable zip 需要 x64 版 .NET 10 Desktop Runtime 和 Windows App Runtime 2.5，不需要安装证书。因为 GitHub build 未签名，Windows 可能显示 SmartScreen 提示。
 
+### 资源管理器多选打开
+
+把支持的图片类型关联到 HDR Image Viewer。已通过 Windows「打开方式」注册的便携版，可从源码目录运行以下命令，启用资源管理器的分组打开行为。
+
+```powershell
+.\eng\enable-explorer-selection.ps1 -ViewerExecutable 'C:\Apps\HdrImageViewer\HdrImageViewer.exe'
+```
+
 ## 可选格式工具
 
 大多数格式（包含 JPEG Ultra HDR、PNG、TIFF、HEIC/AVIF、OpenEXR、Radiance `.hdr` 以及内置 `libjxl.dll` 下的 JPEG XL 预览）均通过进程内解码器直接打开。以下导出或回退能力调用命令行编码工具；用户自行安装工具时，本项目没有重新分发这些第三方二进制，只有发布包主动携带 `encoders\<arch>` 中的工具时才涉及对应二进制再分发义务。运行时查找顺序是应用输出目录 `encoders\<arch>`、`C:\msys64\ucrt64\bin`，最后是 `PATH`：
 
 - JPEG XL CLI 回退与导出：`cjxl.exe`（导出）、`djxl.exe` / `jxlinfo.exe`（当 `libjxl.dll` 不可用时的回退）。
-- AVIF HDR 导出：`avifenc.exe`。
+- AVIF 解码回退与 HDR 导出：`avifdec.exe`（系统解码失败时使用）、`avifenc.exe`（导出）。
 - HEIF / HEIC HDR 导出：`heif-enc.exe`。
 - JPEG / HEIC / AVIF Gain Map 导出：`ultrahdr_app.exe`。
 

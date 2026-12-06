@@ -1284,6 +1284,9 @@ Escuros filtrados {3} · Sem coordenadas válidas {4}</value>
   <data name="GamutClassificationHelp.Text" xml:space="preserve">
     <value>As cruzes indicam cromaticidades não físicas fora do lugar espectral, que podem surgir na reconstrução HDR. A porcentagem usa coordenadas xy válidas após a filtragem, incluindo as de fora do gráfico. A tolerância é meia célula. O filtro de sombras só afeta as estatísticas de gamut, não a imagem, os histogramas de luminância ou os valores amostrados.</value>
   </data>
+  <data name="ViewerCommandNewWindow" xml:space="preserve">
+    <value>Nova janela</value>
+  </data>
   <data name="ViewerCommandOpen" xml:space="preserve">
     <value>Abrir</value>
   </data>

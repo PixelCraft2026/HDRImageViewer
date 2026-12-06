@@ -17,7 +17,7 @@ public sealed partial class HomePage
     private long _statusFileSizeRequestVersion;
     private (int Width, int Height)? _sourceOrientedPixelSize;
 
-    private static bool IsImmersiveViewer => App.MainWindow is MainWindow { IsImmersiveViewing: true };
+    private bool IsImmersiveViewer => OwnerWindow?.IsImmersiveViewing == true;
 
     // The viewer owns the commands and their state; the window hosts them in
     // its native TitleBar so browsing uses a single row of window chrome.
@@ -30,6 +30,7 @@ public sealed partial class HomePage
     private void InitializeViewerChrome()
     {
         OpenImageButton.Label = Localization.GetString("ViewerCommandOpen");
+        NewViewerWindowButton.Label = Localization.GetString("ViewerCommandNewWindow");
         TopCropButton.Label = Localization.GetString("ViewerCommandCrop");
         SingleLayerHdrSaveAsButton.Label = Localization.GetString("ViewerCommandExport");
         TopInspectorToggleButton.Label = Localization.GetString("ViewerCommandInfo");
@@ -64,14 +65,16 @@ public sealed partial class HomePage
     private void ViewerSettings_Click(object sender, RoutedEventArgs e)
     {
         _viewerChromeHideTimer?.Stop();
-        (App.MainWindow as MainWindow)?.NavigateToSettings();
+        OwnerWindow?.NavigateToSettings();
     }
 
     private void ViewerAbout_Click(object sender, RoutedEventArgs e)
     {
         _viewerChromeHideTimer?.Stop();
-        (App.MainWindow as MainWindow)?.NavigateToAbout();
+        OwnerWindow?.NavigateToAbout();
     }
+
+    private void NewViewerWindow_Click(object sender, RoutedEventArgs e) => App.CurrentApp.OpenViewerWindow();
 
     private void ExitViewingMode_Invoked(Microsoft.UI.Xaml.Input.KeyboardAccelerator sender,
         Microsoft.UI.Xaml.Input.KeyboardAcceleratorInvokedEventArgs args)
@@ -81,7 +84,7 @@ public sealed partial class HomePage
             SetCropMode(false);
             args.Handled = true;
         }
-        else if (App.MainWindow is MainWindow { IsImmersiveViewing: true } mainWindow)
+        else if (OwnerWindow is { IsImmersiveViewing: true } mainWindow)
         {
             mainWindow.SetImmersiveViewing(false);
             args.Handled = true;

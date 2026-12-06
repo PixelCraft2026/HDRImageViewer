@@ -1284,6 +1284,9 @@
   <data name="GamutClassificationHelp.Text" xml:space="preserve">
     <value>Крестики обозначают нефизические цветности вне спектрального локуса, возможные при восстановлении HDR. Доля считается среди допустимых xy после фильтрации, включая точки за пределами графика. Допуск границы — половина ячейки. Фильтр теней влияет только на статистику охвата, но не на изображение, гистограммы яркости или значения проб.</value>
   </data>
+  <data name="ViewerCommandNewWindow" xml:space="preserve">
+    <value>Новое окно</value>
+  </data>
   <data name="ViewerCommandOpen" xml:space="preserve">
     <value>Открыть</value>
   </data>

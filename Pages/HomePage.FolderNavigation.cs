@@ -156,7 +156,7 @@ public sealed partial class HomePage
             _currentFolderIndex = result.CurrentIndex;
             RefreshFilmstripItems();
             UpdateFolderNavigationOverlay();
-            ViewerSessionState.SaveImage(currentPath, _folderImagePaths, _currentNavigationIsExplicit);
+            _viewerSession.SaveImage(currentPath, _folderImagePaths, _currentNavigationIsExplicit);
             QueueAdjacentPreloads();
         }
         catch (OperationCanceledException)
@@ -182,7 +182,7 @@ public sealed partial class HomePage
 
     private async Task RestoreViewerSessionAsync()
     {
-        if (!ViewerSessionState.TryGetLastImage(
+        if (!_viewerSession.TryGetLastImage(
             out var path,
             out var navigationPaths,
             out var hasExplicitNavigationPaths))

@@ -1284,6 +1284,9 @@ Ciemne odfiltrowane {3} · Bez prawidłowych współrzędnych {4}</value>
   <data name="GamutClassificationHelp.Text" xml:space="preserve">
     <value>Krzyżyki oznaczają niefizyczne chromatyczności poza obwiednią widmową, które mogą powstać przy rekonstrukcji HDR. Udział dotyczy prawidłowych xy po filtrowaniu, także poza wykresem. Tolerancja granicy wynosi pół komórki. Filtr cieni zmienia tylko statystyki gamutu, nie obraz, histogramy luminancji ani wartości próbek.</value>
   </data>
+  <data name="ViewerCommandNewWindow" xml:space="preserve">
+    <value>Nowe okno</value>
+  </data>
   <data name="ViewerCommandOpen" xml:space="preserve">
     <value>Otwórz</value>
   </data>

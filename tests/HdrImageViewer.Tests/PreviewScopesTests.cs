@@ -46,6 +46,39 @@ public sealed class PreviewScopesTests
         Assert.Equal(Vector2.Zero, PreviewScopes.ChromaFromSignal(Vector3.Zero));
     }
 
+    [Fact]
+    public void SdrHistogramAndWaveformsPutWhiteAtTheEndOfTheScale()
+    {
+        const int width = 4;
+        const float whiteNits = 240;
+        var pixels = new byte[width * 8];
+        WriteGray(pixels, 0, (Half)0);
+        WriteGray(pixels, 8, (Half)0.54f);
+        WriteGray(pixels, 16, (Half)3);
+        WriteGray(pixels, 24, (Half)6);
+        AnalysisStrip[] strips = [new(0, 1, pixels)];
+        var layout = new Vector4(1, 1, 0, 0);
+
+        var hdrHistogram = new LuminanceSnapshot(width, 1, strips, layout, 1, whiteNits, 0, false, CancellationToken.None);
+        var sdrHistogram = new LuminanceSnapshot(width, 1, strips, layout, 2, whiteNits, 0, false, CancellationToken.None, includeHdrRange: false);
+        var hdrAgain = new LuminanceSnapshot(width, 1, strips, layout, 3, whiteNits, 0, false, CancellationToken.None);
+        var hdrScopes = LuminanceSnapshot.AnalyzeScopes(width, 1, strips, layout, whiteNits, CancellationToken.None);
+        var sdrScopes = LuminanceSnapshot.AnalyzeScopes(width, 1, strips, layout, whiteNits, CancellationToken.None, includeHdrRange: false);
+
+        Assert.False(sdrHistogram.IncludesHdrRange);
+        Assert.False(sdrScopes.IncludesHdrRange);
+        Assert.Equal(2, sdrHistogram.RedHistogram[^1]);
+        Assert.Equal(1, hdrHistogram.RedHistogram[128]);
+        Assert.Equal(hdrHistogram.RedHistogram, hdrAgain.RedHistogram);
+        Assert.Equal(width, sdrHistogram.RedHistogram.Sum());
+        Assert.Equal(2, sdrScopes.Luminance.Take(PreviewScopes.WaveformWidth).Sum());
+        Assert.Equal(2, sdrScopes.Red.Take(PreviewScopes.WaveformWidth).Sum());
+        Assert.Equal(2, sdrScopes.Green.Take(PreviewScopes.WaveformWidth).Sum());
+        Assert.Equal(2, sdrScopes.Blue.Take(PreviewScopes.WaveformWidth).Sum());
+        Assert.Equal(0, hdrScopes.Red.Take(PreviewScopes.WaveformWidth).Sum());
+        Assert.Equal(hdrScopes.Chroma, sdrScopes.Chroma);
+    }
+
     [Theory]
     [InlineData(1, 0, 0)]
     [InlineData(1, 0, 1)]

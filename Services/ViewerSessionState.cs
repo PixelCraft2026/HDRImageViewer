@@ -1,23 +1,23 @@
 namespace HdrImageViewer.Services;
 
-public static class ViewerSessionState
+public sealed class ViewerSessionState
 {
-    private static readonly object Gate = new();
-    private static string? s_currentPath;
-    private static IReadOnlyList<string>? s_navigationPaths;
-    private static bool s_hasExplicitNavigationPaths;
+    private readonly object _gate = new();
+    private string? _currentPath;
+    private IReadOnlyList<string>? _navigationPaths;
+    private bool _hasExplicitNavigationPaths;
 
-    public static bool TryGetLastImage(
+    public bool TryGetLastImage(
         out string path,
         out IReadOnlyList<string>? navigationPaths,
         out bool hasExplicitNavigationPaths)
     {
         IReadOnlyList<string>? storedPaths;
-        lock (Gate)
+        lock (_gate)
         {
-            path = s_currentPath ?? string.Empty;
-            storedPaths = s_navigationPaths;
-            hasExplicitNavigationPaths = s_hasExplicitNavigationPaths;
+            path = _currentPath ?? string.Empty;
+            storedPaths = _navigationPaths;
+            hasExplicitNavigationPaths = _hasExplicitNavigationPaths;
         }
 
         if (string.IsNullOrWhiteSpace(path) || !File.Exists(path))
@@ -37,7 +37,7 @@ public static class ViewerSessionState
         return true;
     }
 
-    public static void SaveImage(string path, IReadOnlyList<string> navigationPaths, bool hasExplicitNavigationPaths)
+    public void SaveImage(string path, IReadOnlyList<string> navigationPaths, bool hasExplicitNavigationPaths)
     {
         // The list reference is stored without copying: callers hand in lists
         // that are never mutated in place after this call (folder lists are
@@ -45,21 +45,21 @@ public static class ViewerSessionState
         // finalised before saving), so the defensive O(n) snapshot only cost
         // time per navigation in folders with tens of thousands of images.
         // TryGetLastImage sanitises on read.
-        lock (Gate)
+        lock (_gate)
         {
-            s_currentPath = path;
-            s_navigationPaths = navigationPaths;
-            s_hasExplicitNavigationPaths = hasExplicitNavigationPaths;
+            _currentPath = path;
+            _navigationPaths = navigationPaths;
+            _hasExplicitNavigationPaths = hasExplicitNavigationPaths;
         }
     }
 
-    public static void Clear()
+    public void Clear()
     {
-        lock (Gate)
+        lock (_gate)
         {
-            s_currentPath = null;
-            s_navigationPaths = null;
-            s_hasExplicitNavigationPaths = false;
+            _currentPath = null;
+            _navigationPaths = null;
+            _hasExplicitNavigationPaths = false;
         }
     }
 }

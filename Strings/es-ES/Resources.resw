@@ -1284,6 +1284,9 @@ Oscuros filtrados {3} · Sin coordenadas válidas {4}</value>
   <data name="GamutClassificationHelp.Text" xml:space="preserve">
     <value>Las cruces indican cromaticidades no físicas fuera del lugar espectral, que pueden surgir al reconstruir HDR. El porcentaje usa las coordenadas xy válidas tras filtrar, incluidas las que quedan fuera del gráfico. La tolerancia es media celda. El filtro oscuro solo afecta a las estadísticas de gama, no a la imagen, los histogramas de luminancia ni los valores muestreados.</value>
   </data>
+  <data name="ViewerCommandNewWindow" xml:space="preserve">
+    <value>Nueva ventana</value>
+  </data>
   <data name="ViewerCommandOpen" xml:space="preserve">
     <value>Abrir</value>
   </data>

@@ -1,10 +1,6 @@
 using Microsoft.UI.Xaml;
-using Microsoft.UI.Xaml.Controls;
-using Microsoft.UI.Xaml.Data;
-using Microsoft.UI.Xaml.Input;
-using Microsoft.UI.Xaml.Media;
-using Microsoft.UI.Xaml.Navigation;
 using Microsoft.Windows.AppLifecycle;
+using HdrImageViewer.Services;
 using Windows.ApplicationModel.Activation;
 using Windows.Storage;
 
@@ -18,10 +14,9 @@ namespace HdrImageViewer;
 /// </summary>
 public partial class App : Application
 {
-    private const string SingleInstanceKey = "HdrImageViewer.Main";
-    private static AppInstance? s_mainInstance;
+    private readonly List<MainWindow> _viewerWindows = [];
 
-    public static Window? MainWindow { get; private set; }
+    internal static App CurrentApp => (App)Current;
 
     /// <summary>
     /// Initializes the singleton application object.  This is the first line of authored code
@@ -58,23 +53,6 @@ public partial class App : Application
         WriteCrashLog($"{context}: {exception}");
     }
 
-    internal static void UnregisterSingleInstance()
-    {
-        try
-        {
-            if (s_mainInstance is { } instance)
-            {
-                instance.Activated -= MainInstance_Activated;
-                instance.UnregisterKey();
-                s_mainInstance = null;
-            }
-        }
-        catch (Exception ex)
-        {
-            WriteCrashLog($"Single-instance unregister failed: {ex}");
-        }
-    }
-
     private static void WriteCrashLog(string message)
     {
         try
@@ -99,63 +77,75 @@ public partial class App : Application
     /// <param name="args">Details about the launch request and process.</param>
     protected override void OnLaunched(Microsoft.UI.Xaml.LaunchActivatedEventArgs args)
     {
-        var activationFilePaths = GetActivationFilePaths(args);
-        if (TryRedirectOrRegisterSingleInstance(activationFilePaths))
+        if (Environment.GetCommandLineArgs().Skip(1).Contains(ExplorerSelectionServer.LaunchArgument, StringComparer.Ordinal))
         {
+            try
+            {
+                ExplorerSelectionServer.ReceiveSelection(OpenViewerWindow, Exit);
+            }
+            catch (Exception ex)
+            {
+                WriteCrashLog($"Could not register the Explorer open verb: {ex}");
+                Exit();
+            }
+
             return;
         }
 
-        MainWindow = new MainWindow(activationFilePaths);
-        MainWindow.Activate();
-    }
-
-    private static bool TryRedirectOrRegisterSingleInstance(IReadOnlyList<string> activationFilePaths)
-    {
+        AppActivationArguments? activationArgs = null;
         try
         {
-            var mainInstance = AppInstance.FindOrRegisterForKey(SingleInstanceKey);
-            if (mainInstance.IsCurrent)
-            {
-                s_mainInstance = mainInstance;
-                mainInstance.Activated += MainInstance_Activated;
-                return false;
-            }
-
-            if (activationFilePaths.Count > 0)
-            {
-                var activatedArgs = AppInstance.GetCurrent().GetActivatedEventArgs();
-                Task.Run(() => mainInstance.RedirectActivationToAsync(activatedArgs).AsTask())
-                    .GetAwaiter()
-                    .GetResult();
-                Environment.Exit(0);
-                return true;
-            }
+            activationArgs = AppInstance.GetCurrent().GetActivatedEventArgs();
         }
         catch (Exception ex)
         {
-            WriteCrashLog($"Single-instance registration or redirect failed: {ex}");
+            WriteCrashLog($"Could not read app activation arguments: {ex}");
         }
 
-        return false;
+        var paths = GetActivationFilePaths(args, activationArgs);
+        if (activationArgs?.Kind == ExtendedActivationKind.File || paths.Count == 0)
+        {
+            OpenViewerWindow(paths);
+            return;
+        }
+
+        foreach (var path in paths)
+        {
+            OpenViewerWindow(path);
+        }
     }
 
-    private static void MainInstance_Activated(object? sender, AppActivationArguments e)
+    internal void OpenViewerWindow(string? filePath = null) =>
+        OpenViewerWindow(filePath is null ? [] : [filePath]);
+
+    private void OpenViewerWindow(IReadOnlyList<string> paths)
     {
-        var paths = ExtractActivatedFilePaths(e);
-        if (MainWindow is MainWindow mainWindow)
+        var window = new MainWindow(paths);
+        _viewerWindows.Add(window);
+        window.Closed += ViewerWindow_Closed;
+        window.Activate();
+    }
+
+    internal string[] GetOpenImagePaths() => _viewerWindows
+        .Select(window => window.CurrentOpenFilePath)
+        .OfType<string>()
+        .Where(File.Exists)
+        .Distinct(StringComparer.OrdinalIgnoreCase)
+        .ToArray();
+
+    internal void CloseViewerWindows()
+    {
+        foreach (var window in _viewerWindows.ToArray())
         {
-            _ = mainWindow.DispatcherQueue.TryEnqueue(async () =>
-            {
-                try
-                {
-                    await mainWindow.ActivateAndOpenFilesAsync(paths);
-                }
-                catch (Exception ex)
-                {
-                    WriteCrashLog($"Redirected file activation failed: {ex}");
-                }
-            });
+            window.Close();
         }
+    }
+
+    private void ViewerWindow_Closed(object sender, WindowEventArgs args)
+    {
+        var window = (MainWindow)sender;
+        window.Closed -= ViewerWindow_Closed;
+        _viewerWindows.Remove(window);
     }
 
     private static IReadOnlyList<string> ExtractActivatedFilePaths(AppActivationArguments? appActivationArgs)
@@ -190,19 +180,13 @@ public partial class App : Application
         return [];
     }
 
-    private static IReadOnlyList<string> GetActivationFilePaths(Microsoft.UI.Xaml.LaunchActivatedEventArgs launchArgs)
+    private static IReadOnlyList<string> GetActivationFilePaths(
+        Microsoft.UI.Xaml.LaunchActivatedEventArgs launchArgs, AppActivationArguments? activationArgs)
     {
-        try
+        var extracted = ExtractActivatedFilePaths(activationArgs);
+        if (extracted.Count > 0)
         {
-            var extracted = ExtractActivatedFilePaths(AppInstance.GetCurrent().GetActivatedEventArgs());
-            if (extracted.Count > 0)
-            {
-                return extracted;
-            }
-        }
-        catch (Exception ex)
-        {
-            WriteCrashLog($"File activation argument parsing failed: {ex}");
+            return extracted;
         }
 
         var launchPaths = ParseCommandLinePaths(launchArgs.Arguments);
