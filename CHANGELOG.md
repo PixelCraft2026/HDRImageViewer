@@ -5,6 +5,9 @@
 - Added a libavif fallback for SDR AVIF previews and filmstrip thumbnails when Windows Imaging cannot decode the file.
 - Added independent viewer windows through the New window command and file picker. Opening a group from File Explorer uses one window and limits its filmstrip and navigation to the selected images. A single file opens with normal folder navigation.
 - Expanded the SDR range to fill the histogram, luminance waveform, and RGB parade for SDR photos. HDR photos retain exposure stops above SDR white. The vectorscope is now second, after the histogram, and opens expanded.
+- Fixed the thin bright line at the top of the display when a zoomed photo fills the screen in full-screen mode.
+- Hide the side navigation arrows until the pointer approaches the left or right side of the photo area. The arrows work in windowed and full-screen viewing.
+- Give the checked Information and filmstrip buttons a neutral fill and subtle outline in light and dark themes.
 
 ## 1.0.49.0 - 2026-11-24
 

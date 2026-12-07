@@ -11,6 +11,7 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls.Primitives;
+using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Imaging;
 using Microsoft.UI.Xaml.Media.Animation;
@@ -173,6 +174,7 @@ public sealed partial class HomePage : Page
     {
         _lifetimeToken = _lifetime.Token;
         InitializeComponent();
+        PreviewSurface.AddHandler(UIElement.PointerMovedEvent, new PointerEventHandler(PreviewSurface_PointerMoved), handledEventsToo: true);
         InitializeLocalizedUI();
         _renderer.HeatmapPresentationChanged += UpdateLuminanceHeatmapControls;
         InitializeViewerChrome();
@@ -586,6 +588,7 @@ public sealed partial class HomePage : Page
 
     private void ApplyImmersiveViewingState(bool isImmersive)
     {
+        _previewMousePosition = null;
         ApplyInspectorLayout(isImmersive);
         TopActionBar.Visibility = isImmersive ? Visibility.Collapsed : Visibility.Visible;
         Grid.SetRow(PhotoToolbarOverlay, isImmersive ? 1 : 2);
@@ -1165,8 +1168,7 @@ public sealed partial class HomePage : Page
             NextImageButton.IsEnabled = false;
             SidePreviousImageButton.IsEnabled = false;
             SideNextImageButton.IsEnabled = false;
-            SidePreviousImageButton.Visibility = Visibility.Collapsed;
-            SideNextImageButton.Visibility = Visibility.Collapsed;
+            UpdateSideNavigationVisibility();
             FilmstripRow.Visibility = Visibility.Collapsed;
             StopFilmstripThumbnailLoads();
             ImageFilmstrip.SelectedIndex = -1;
@@ -1184,8 +1186,7 @@ public sealed partial class HomePage : Page
         NextImageButton.IsEnabled = canGoNext;
         SidePreviousImageButton.IsEnabled = canGoPrevious;
         SideNextImageButton.IsEnabled = canGoNext;
-        SidePreviousImageButton.Visibility = canGoPrevious ? Visibility.Visible : Visibility.Collapsed;
-        SideNextImageButton.Visibility = canGoNext ? Visibility.Visible : Visibility.Collapsed;
+        UpdateSideNavigationVisibility();
         var showFilmstrip = _settings.ShowFilmstrip && _folderImagePaths.Count > 1 && !_isCropModeEnabled && !IsImmersiveViewer;
         FilmstripRow.Visibility = showFilmstrip ? Visibility.Visible : Visibility.Collapsed;
         if (!showFilmstrip) StopFilmstripThumbnailLoads();
@@ -1499,6 +1500,7 @@ public sealed partial class HomePage : Page
     {
         try
         {
+            UpdateSideNavigationVisibility();
             double anchorX = 0.5, anchorY = 0.5, anchorViewportX = 0.5, anchorViewportY = 0.5;
             var preserveAnchor = !_isFitZoom && !_isFillZoom
                 && TryCaptureViewportAnchor(out anchorX, out anchorY, out anchorViewportX, out anchorViewportY);

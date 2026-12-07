@@ -10,7 +10,9 @@ namespace HdrImageViewer.Pages;
 public sealed partial class HomePage
 {
     private const double MouseDragThreshold = 3;
+    private const double SideNavigationHoverPadding = 32;
 
+    private Point? _previewMousePosition;
     private double _wheelNavigateAccumulator;
     private uint? _imageMousePointerId;
     private Point _imageMouseDownPosition;
@@ -66,10 +68,52 @@ public sealed partial class HomePage
         }
     }
 
+    private void PreviewSurface_PointerEntered(object sender, PointerRoutedEventArgs e) =>
+        UpdateSideNavigationPointer(e);
+
+    private void PreviewSurface_PointerExited(object sender, PointerRoutedEventArgs e)
+    {
+        if (e.Pointer.PointerDeviceType == PointerDeviceType.Mouse)
+        {
+            _previewMousePosition = null;
+            UpdateSideNavigationVisibility();
+        }
+    }
+
     private void PreviewSurface_PointerMoved(object sender, PointerRoutedEventArgs e)
     {
-        UpdatePixelSample(e);
-        ShowViewerChromeTemporarily();
+        UpdateSideNavigationPointer(e);
+        if (!e.Handled)
+        {
+            UpdatePixelSample(e);
+            ShowViewerChromeTemporarily();
+        }
+    }
+
+    private void UpdateSideNavigationPointer(PointerRoutedEventArgs e)
+    {
+        if (e.Pointer.PointerDeviceType == PointerDeviceType.Mouse)
+        {
+            _previewMousePosition = e.GetCurrentPoint(PreviewSurface).Position;
+            UpdateSideNavigationVisibility();
+        }
+    }
+
+    private void UpdateSideNavigationVisibility()
+    {
+        var width = PreviewSurface.ActualWidth;
+        var height = PreviewSurface.ActualHeight;
+        var position = _previewMousePosition.GetValueOrDefault();
+        var canShow = _previewMousePosition.HasValue && _imageMousePointerId is null
+            && position.X >= 0 && position.X < width && position.Y >= 0 && position.Y < height;
+        var distanceFromCenter = Math.Abs(position.Y - height / 2);
+
+        SidePreviousImageButton.Visibility = BoolToVisibility(canShow && SidePreviousImageButton.IsEnabled
+            && position.X <= SidePreviousImageButton.Margin.Left + SidePreviousImageButton.Width + SideNavigationHoverPadding
+            && distanceFromCenter <= SidePreviousImageButton.Height / 2 + SideNavigationHoverPadding);
+        SideNextImageButton.Visibility = BoolToVisibility(canShow && SideNextImageButton.IsEnabled
+            && width - position.X <= SideNextImageButton.Margin.Right + SideNextImageButton.Width + SideNavigationHoverPadding
+            && distanceFromCenter <= SideNextImageButton.Height / 2 + SideNavigationHoverPadding);
     }
 
     private void ImageSurface_PointerPressed(object sender, PointerRoutedEventArgs e)
@@ -91,6 +135,7 @@ public sealed partial class HomePage
         _imageMousePointerId = e.Pointer.PointerId;
         _imageMouseDownPosition = point.Position;
         _imageMouseMoved = false;
+        UpdateSideNavigationVisibility();
         e.Handled = true;
     }
 
@@ -193,6 +238,7 @@ public sealed partial class HomePage
             && Math.Abs(point.Position.X - _imageMouseDownPosition.X) < MouseDragThreshold
             && Math.Abs(point.Position.Y - _imageMouseDownPosition.Y) < MouseDragThreshold;
         FinishMouseImageGesture(e);
+        UpdateSideNavigationPointer(e);
         if (!clicked || !ViewModel.HasImage || _isCropModeEnabled)
         {
             return;

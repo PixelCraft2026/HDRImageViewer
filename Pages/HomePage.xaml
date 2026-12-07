@@ -57,7 +57,7 @@
             BasedOn="{StaticResource DefaultToggleButtonStyle}"
             TargetType="ToggleButton">
             <Setter Property="Background" Value="Transparent" />
-            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="BorderBrush" Value="Transparent" />
             <Setter Property="Width" Value="32" />
             <Setter Property="Height" Value="32" />
             <Setter Property="MinWidth" Value="32" />
@@ -109,6 +109,7 @@
             <Setter Property="Width" Value="40" />
             <Setter Property="Height" Value="48" />
             <Setter Property="MinWidth" Value="40" />
+            <Setter Property="AllowFocusOnInteraction" Value="False" />
             <Setter Property="Padding" Value="0" />
             <Setter Property="Background" Value="{ThemeResource ViewerChromeAcrylicBrush}" />
             <Setter Property="BorderBrush" Value="{ThemeResource ControlStrokeColorDefaultBrush}" />
@@ -140,7 +141,12 @@
             <AppBarButton x:Name="TopCropButton" AutomationProperties.AutomationId="TopCropButton" Icon="Crop" Click="CropButton_Click" />
             <AppBarButton x:Name="SingleLayerHdrSaveAsButton" AutomationProperties.AutomationId="SingleLayerHdrSaveAsButton" Icon="Save" Click="SingleLayerHdrSaveAs_Click" IsEnabled="{x:Bind ViewModel.HasImage, Mode=OneWay}" />
             <AppBarSeparator />
-            <AppBarToggleButton x:Name="TopInspectorToggleButton" AutomationProperties.AutomationId="TopInspectorToggleButton" Click="TopInspectorToggleButton_Click"><AppBarToggleButton.Icon><FontIcon Glyph="&#xE946;" /></AppBarToggleButton.Icon></AppBarToggleButton>
+            <AppBarToggleButton x:Name="TopInspectorToggleButton" AutomationProperties.AutomationId="TopInspectorToggleButton" Click="TopInspectorToggleButton_Click">
+                <AppBarToggleButton.Resources>
+                    <ResourceDictionary Source="ms-appx:///Pages/ViewerToggleResources.xaml" />
+                </AppBarToggleButton.Resources>
+                <AppBarToggleButton.Icon><FontIcon Glyph="&#xE946;" /></AppBarToggleButton.Icon>
+            </AppBarToggleButton>
             <AppBarButton x:Name="TopViewerToolsButton" AutomationProperties.AutomationId="ViewerToolsButton" Click="ViewerTools_Click">
                 <AppBarButton.Icon><FontIcon Glyph="&#xE9D9;" /></AppBarButton.Icon>
             </AppBarButton>
@@ -166,7 +172,8 @@
             <Grid
                 x:Name="PreviewSurface"
                 Background="Transparent"
-                PointerMoved="PreviewSurface_PointerMoved"
+                PointerEntered="PreviewSurface_PointerEntered"
+                PointerExited="PreviewSurface_PointerExited"
                 SizeChanged="PreviewSurface_SizeChanged">
                 <Grid IsHitTestVisible="False">
                     <Grid.Clip>
@@ -353,6 +360,7 @@
                     VerticalAlignment="Center"
                     AutomationProperties.AutomationId="SidePreviousImageButton"
                     Click="PreviousImage_Click"
+                    Visibility="Collapsed"
                     Style="{StaticResource SideNavigationButtonStyle}">
                     <FontIcon
                         FontSize="16"
@@ -365,6 +373,7 @@
                     VerticalAlignment="Center"
                     AutomationProperties.AutomationId="SideNextImageButton"
                     Click="NextImage_Click"
+                    Visibility="Collapsed"
                     Style="{StaticResource SideNavigationButtonStyle}">
                     <FontIcon
                         FontSize="16"
@@ -1406,6 +1415,9 @@
                 <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                 <StackPanel Orientation="Horizontal" Spacing="4">
                     <ToggleButton x:Name="FilmstripToggleButton" AutomationProperties.AutomationId="FilmstripToggleButton" Click="FilmstripToggle_Click" Style="{StaticResource PhotoToolbarToggleButtonStyle}">
+                        <ToggleButton.Resources>
+                            <ResourceDictionary Source="ms-appx:///Pages/ViewerToggleResources.xaml" />
+                        </ToggleButton.Resources>
                         <FontIcon Glyph="&#xE7AA;" FontSize="16" />
                     </ToggleButton>
                     <Button x:Name="PreviousImageButton" AutomationProperties.AutomationId="PreviousImageButton" Click="PreviousImage_Click" Style="{StaticResource PhotoToolbarButtonStyle}"><FontIcon Glyph="&#xE76B;" FontSize="12" /></Button>

@@ -223,15 +223,10 @@ public sealed partial class MainWindow : Window
 
     public void SetImmersiveViewing(bool isImmersive)
     {
-        if (isImmersive)
-        {
-            AppWindow.SetPresenter(AppWindowPresenterKind.FullScreen);
-        }
-        else
-        {
-            AppWindow.SetPresenter(AppWindowPresenterKind.Default);
-        }
-
+        // Switch the custom chrome before the presenter lays out the XAML
+        // content, so full screen has no reserved frame pixel at the top.
+        ExtendsContentIntoTitleBar = !isImmersive;
+        AppWindow.SetPresenter(isImmersive ? AppWindowPresenterKind.FullScreen : AppWindowPresenterKind.Default);
         ApplyImmersiveShell(isImmersive);
     }
 
